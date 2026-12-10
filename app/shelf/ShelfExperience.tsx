@@ -95,13 +95,24 @@ export default function ShelfExperience({
         theme: DEFAULT_SHELF_THEME,
         getChromeInsets: () => {
           const page = pageRef.current?.getBoundingClientRect();
+          const titles = titlesRef.current?.getBoundingClientRect();
           const bottom = bottomRef.current?.getBoundingClientRect();
-          // Stripe: 타이틀은 오버레이 — 책 framing에 타이틀 높이 빼지 않음
-          if (!page) return { top: 72, bottom: 56 };
-          return {
-            top: 72,
-            bottom: bottom ? Math.max(0, page.bottom - bottom.top) : 56,
-          };
+          const narrow =
+            typeof window !== "undefined" &&
+            (window.innerWidth < 800 || window.innerHeight < 520);
+          if (!page) return { top: narrow ? 128 : 72, bottom: 56 };
+          const bot = bottom
+            ? Math.max(0, page.bottom - bottom.top) + (narrow ? 8 : 0)
+            : 56;
+          if (!narrow) {
+            // Stripe 데스크탑: 타이틀은 오버레이 — 책 framing에서 빼지 않음
+            return { top: 72, bottom: bot };
+          }
+          // 모바일: 타이틀·하단 바 사이 밴드에 책 배치
+          const top = titles
+            ? Math.max(0, titles.bottom - page.top) + 10
+            : 128;
+          return { top, bottom: bot };
         },
         onFocus: (id, background) => {
           if (dead) return;
@@ -148,6 +159,18 @@ export default function ShelfExperience({
   useEffect(() => {
     engineRef.current?.setTheme(theme);
   }, [theme]);
+
+  // 모바일: 타이틀 줄 높이 변하면 책 framing 다시 (ResizeObserver는 canvas만 봄)
+  useEffect(() => {
+    const engine = engineRef.current;
+    const el = titlesRef.current;
+    if (!engine || !el || mode === "flat") return;
+    const ro = new ResizeObserver(() => {
+      engine.setTheme(theme);
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [engine, theme, mode]);
 
   const badContrast = contrastReport(theme).filter((r) => r.ratio < 4.5);
 

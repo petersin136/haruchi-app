@@ -78,6 +78,10 @@ html.brp-reading body {
   min-width: 0;
 }
 
+.brp-library-link {
+  display: none;
+}
+
 .brp-mobile-topbar-end {
   justify-self: end;
   display: flex;
@@ -289,8 +293,10 @@ html.brp-reading body {
 
   .brp-chrome-pill {
     position: fixed;
+    /* 노치·펀치홀은 대개 가로 중앙 — 오른쪽 끝으로 붙이고 safe area 안쪽 */
     top: calc(8px + env(safe-area-inset-top));
-    left: 50%;
+    right: max(12px, env(safe-area-inset-right));
+    left: auto;
     z-index: 51;
     display: inline-flex;
     align-items: baseline;
@@ -308,7 +314,7 @@ html.brp-reading body {
     line-height: 1.2;
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
-    transform: translate(-50%, -12px);
+    transform: translateY(-12px);
     opacity: 0;
     pointer-events: none;
     transition: transform 220ms ease, opacity 220ms ease;
@@ -317,7 +323,7 @@ html.brp-reading body {
   html[data-brp-chrome="0"] .brp-chrome-pill {
     opacity: 1;
     pointer-events: auto;
-    transform: translate(-50%, 0);
+    transform: translateY(0);
   }
 
   .brp-chrome-pill-name {
@@ -788,6 +794,25 @@ html.brp-reading body {
   .brp-top-row,
   .brp-toolbar {
     display: none !important;
+  }
+
+  .brp-library-link {
+    display: inline-flex;
+    align-items: center;
+    height: 36px;
+    margin-right: 8px;
+    padding: 0 2px;
+    color: inherit;
+    font-size: 14px;
+    letter-spacing: -0.01em;
+    line-height: 1.2;
+    text-decoration: none;
+    text-box-trim: trim-both;
+    text-box-edge: cap alphabetic;
+  }
+
+  .brp-library-link:hover {
+    color: #1c1917;
   }
 
   .brp-mobile-topbar {

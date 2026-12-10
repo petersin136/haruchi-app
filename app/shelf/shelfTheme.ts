@@ -278,9 +278,11 @@ export const DEFAULT_SHELF_THEME: ShelfTheme = {
      * depth 키우면 폭 제약이 이겨 책이 작아짐(버그).
      */
     coverWidthRatioDesktop: 0.4,
-    coverWidthRatioMobile: 0.55,
+    /** 폰: 포커스 표지가 화면 폭의 대부분을 차지 */
+    coverWidthRatioMobile: 0.78,
     coverHeightRatioDesktop: 0.62,
-    coverHeightRatioMobile: 0.56,
+    /** 폰: usable 밴드와 함께 쓰임 — 세로로 크게 */
+    coverHeightRatioMobile: 0.7,
     focusGrowMax: 0.14,
     focusScaleBoost: 0.05,
     topClearancePx: 72,

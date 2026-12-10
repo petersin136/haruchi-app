@@ -289,7 +289,9 @@ export function mountShelf(opts: MountOptions): ShelfHandle {
   renderer.setClearColor(new Color(SHELF_BOOKS[0].background), 1);
 
   const narrow0 =
-    typeof window !== "undefined" ? window.innerWidth < 800 : false;
+    typeof window !== "undefined"
+      ? window.innerWidth < 800 || window.innerHeight < 520
+      : false;
   const anisotropy = renderer.capabilities.getMaxAnisotropy();
   const scene = new Scene();
   const camera = new PerspectiveCamera(26, 1, 0.08, 60);
@@ -854,7 +856,12 @@ export function mountShelf(opts: MountOptions): ShelfHandle {
   const bookBg = (i: number) =>
     backgroundForCloth(SHELF_BOOKS[i].cloth, theme);
 
-  const isNarrow = () => opts.canvas.clientWidth < 800;
+  /** 세로 폰 + 가로 폰(낮은 높이) — 데스크탑 Stripe 프레이밍과 분리 */
+  const isNarrow = () => {
+    const w = opts.canvas.clientWidth;
+    const h = opts.canvas.clientHeight;
+    return w < 800 || h < 520;
+  };
 
   const focusScaleOf = () => 1 + theme.framing.focusScaleBoost;
 
@@ -871,14 +878,15 @@ export function mountShelf(opts: MountOptions): ShelfHandle {
     const w = opts.canvas.clientWidth;
     const h = opts.canvas.clientHeight;
     if (w < 2 || h < 2) return;
-    const narrow = w < 800;
+    const narrow = isNarrow();
     const fov = narrow ? theme.camera.fovMobile : theme.camera.fovDesktop;
     camera.fov = fov;
     camera.aspect = w / h;
 
     const insets = opts.getChromeInsets?.() ?? { top: 0, bottom: 0 };
-    const safeTop = insets.top + theme.framing.topClearancePx;
-    const safeBottom = insets.bottom + theme.framing.bottomClearancePx;
+    // 인셋 = 실측 크롬(+소패딩). theme clearance 는 더하지 않음(이중 차감 방지)
+    const safeTop = Math.max(0, insets.top);
+    const safeBottom = Math.max(0, insets.bottom);
     const safeH = Math.max(1, h - safeTop - safeBottom);
 
     const focusBook =
@@ -894,8 +902,11 @@ export function mountShelf(opts: MountOptions): ShelfHandle {
       ? theme.framing.coverHeightRatioMobile
       : theme.framing.coverHeightRatioDesktop;
 
-    /* Stripe: 타이틀은 오버레이 — 책 높이를 chrome inset으로 줄이지 않음 */
-    const heightRatioSafe = ratioH;
+    // 좁은 화면: 책 높이를 타이틀~하단 바 사이(usable) 비율로 — 위 잘림·아래 공백 방지
+    const usableFrac = Math.max(0.35, safeH / h);
+    const heightRatioSafe = narrow
+      ? Math.min(ratioH, usableFrac * 0.82)
+      : ratioH;
     const vFov = (fov * Math.PI) / 180;
     const tanHalf = Math.tan(vFov / 2);
     // 실측이 이론보다 조금 크게 나와 거리를 보정
@@ -903,7 +914,6 @@ export function mountShelf(opts: MountOptions): ShelfHandle {
     const distForW = (coverW * projPad) / (ratioW * 2 * tanHalf * camera.aspect);
     const distForH = (coverH * projPad) / (heightRatioSafe * 2 * tanHalf);
     let dist = Math.max(distForW, distForH);
-    void safeH;
 
     // 임시 camZ로 focusZ 캡 → dist = camZ - focusZ 이므로 한 번 풀기
     let camZ =
@@ -914,23 +924,20 @@ export function mountShelf(opts: MountOptions): ShelfHandle {
     }
     camera.position.z = camZ;
 
-    // Stripe 실측: 책 중심 ≈ 48% — 상단 타이틀 오버랩, 하단 그림자 공간
     const fz = cappedFocusZ(camZ);
     const halfVisAtFocus = tanHalf * (camZ - fz);
-    const coverHalfWorld = coverH / 2;
-    // REF: 책 ≈ 0.16–0.82 — 살짝 위
-    const visualCenterFromTop = 0.49;
+    // 데스크탑: Stripe ≈ 0.49. 모바일: 크롬 사이 밴드 중앙에 책
+    const visualCenterFromTop = narrow
+      ? (safeTop + safeH * 0.5) / h
+      : 0.49;
     const midNdcY = 1 - 2 * visualCenterFromTop;
     const lookY = -midNdcY * halfVisAtFocus;
-    void safeTop;
-    // keep a little lift so cover doesn't sit on contact
     camera.position.y = lookY;
     camera.updateProjectionMatrix();
     camera.lookAt(0, lookY, 0);
 
     // store for step()
     (camera.userData as { focusZCap?: number }).focusZCap = fz;
-    void coverHalfWorld;
 
     renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
     renderer.setSize(w, h, false);

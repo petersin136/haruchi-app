@@ -202,6 +202,9 @@ function MobileTopBar({
       >
         {/* 예전 오른쪽 버튼들 → 왼쪽 */}
         <div className="brp-mobile-topbar-start">
+          <Link href="/shelf" className="brp-library-link">
+            라이브러리
+          </Link>
           <button
             type="button"
             className="brp-mobile-topbar-btn brp-mobile-topbar-btn--icon brp-mobile-topbar-search is-phone"
@@ -306,6 +309,13 @@ function MobileTopBar({
                 영상으로 보기 · 준비 중
               </span>
             )}
+            <Link
+              className="brp-mobile-topbar-sheet-item"
+              href="/shelf"
+              onClick={() => setMenuOpen(false)}
+            >
+              라이브러리
+            </Link>
             <Link
               className="brp-mobile-topbar-sheet-item"
               href="/study/john1/1"

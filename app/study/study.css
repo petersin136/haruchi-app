@@ -2330,6 +2330,24 @@ html[data-study-spread="1"] .brp-tabbar {
   display: none;
 }
 
+.study-spread-library {
+  position: fixed;
+  top: 16px;
+  left: 18px;
+  z-index: 60;
+  color: #6b5c4c;
+  font-size: 14px;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+  text-decoration: none;
+  text-box-trim: trim-both;
+  text-box-edge: cap alphabetic;
+}
+
+.study-spread-library:hover {
+  color: #1c1917;
+}
+
 .study-root.is-spread .study-shell,
 .study-root.is-spread .study-layout {
   flex: 1;

@@ -407,32 +407,146 @@
   font-size: 12px;
 }
 
-@media (max-width: 800px) {
+/* 세로 폰 · 가로 폰(낮은 높이) */
+@media (max-width: 800px), (max-height: 520px) {
+  .shelf-page {
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
+  .shelf-top {
+    padding: 14px 16px 0;
+  }
+
+  .shelf-brand-name {
+    font-size: 11px;
+    letter-spacing: 0.03em;
+  }
+
+  .shelf-link {
+    margin-top: 4px;
+    font-size: 12px;
+    min-height: 36px;
+    display: inline-flex;
+    align-items: center;
+  }
+
   .shelf-rule {
+    margin-top: 6px;
     margin-left: -16px;
     margin-right: -16px;
-    height: 2.5px;
+    height: 1.5px;
   }
+
   .shelf-titles {
-    gap: 22px;
-    padding: 12px 0 0;
+    gap: 18px;
+    padding: 14px 0 0;
     justify-content: center;
   }
+
+  .shelf-title-en {
+    font-size: 26px;
+    font-weight: 300;
+  }
+
+  .shelf-title-kr {
+    margin-top: 4px;
+    font-size: 10px;
+  }
+
+  .shelf-title-side {
+    font-size: 16px;
+    font-weight: 300;
+  }
+
+  .shelf-stage {
+    min-height: 0;
+  }
+
+  .shelf-bottom {
+    padding: 10px 16px calc(14px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .shelf-now {
+    font-size: 12px;
+  }
+
+  .shelf-read {
+    font-size: 15px;
+    min-height: 44px;
+    padding: 0 4px;
+    display: inline-flex;
+    align-items: center;
+    opacity: 0.95;
+  }
+
+  .shelf-catalog {
+    padding-top: calc(16px + env(safe-area-inset-top, 0px));
+    padding-bottom: calc(40px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+/* 좁은 세로 폰: 활성 타이틀만 */
+@media (max-width: 480px) {
+  .shelf-title-item:not(.is-active) {
+    display: none;
+  }
+
+  .shelf-titles {
+    justify-content: flex-start;
+    mask-image: none;
+    padding-top: 12px;
+  }
+
   .shelf-title-en {
     font-size: 28px;
-    font-weight: 300;
   }
+}
+
+/* 가로 폰: 헤더·타이틀 더 압축, 책 세로 공간 확보 */
+@media (max-height: 520px) and (orientation: landscape) {
+  .shelf-top {
+    padding: 8px 16px 0;
+  }
+
+  .shelf-brand-name {
+    font-size: 10px;
+  }
+
+  .shelf-link {
+    margin-top: 2px;
+    min-height: 28px;
+    font-size: 11px;
+  }
+
+  .shelf-rule {
+    margin-top: 4px;
+  }
+
+  .shelf-titles {
+    padding: 8px 0 0;
+    gap: 16px;
+  }
+
+  .shelf-title-en {
+    font-size: 22px;
+  }
+
+  .shelf-title-kr {
+    display: none;
+  }
+
   .shelf-title-side {
-    font-size: 18px;
-    font-weight: 300;
+    font-size: 15px;
   }
-  .shelf-stage {
-    min-height: 420px;
-  }
-  .shelf-top,
+
   .shelf-bottom {
-    padding-left: 16px;
-    padding-right: 16px;
+    padding: 6px 16px calc(8px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .shelf-read {
+    min-height: 36px;
+    font-size: 14px;
   }
 }
 

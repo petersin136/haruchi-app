@@ -5005,11 +5005,16 @@ function StudyNotebook({
             document.body,
           )
         : null}
+      {spreadOn && !embedded ? (
+        <Link href="/shelf" className="study-spread-library">
+          라이브러리
+        </Link>
+      ) : null}
       {!embedded ? (
         <>
           <div className="study-top">
             <Link href="/shelf" className="study-top-back">
-              ← 서재
+              ← 라이브러리
             </Link>
             <div className="study-top-row">
               <button

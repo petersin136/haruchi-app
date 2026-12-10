@@ -1850,6 +1850,12 @@ export default function BibleReadingPage() {
         miniVisible ? "is-scrolled" : ""
       } ${scrolled && !miniVisible ? "is-past-reader" : ""}`}
     >
+      <script
+        dangerouslySetInnerHTML={{
+          __html:
+            '(function(){try{if(window.matchMedia("(min-width:1280px)").matches&&!/[?&]book=/.test(location.search)){location.replace("/shelf");}}catch(e){}})();',
+        }}
+      />
       <MobileTopBar
         bookId={bookId}
         chapterNumber={chapterNumber}
@@ -1893,7 +1899,7 @@ export default function BibleReadingPage() {
             </span>
           )}
           <Link href="/shelf" className="brp-nav-text-link brp-nav-link">
-            서재
+            라이브러리
           </Link>
           <Link href="/plan" className="brp-nav-text-link brp-nav-link">
             읽기표
@@ -1973,7 +1979,7 @@ export default function BibleReadingPage() {
               <span className="brp-mobile-menu-icon" aria-hidden="true">
                 <span className="brp-mobile-menu-bullet" />
               </span>
-              <span>서재</span>
+              <span>라이브러리</span>
             </a>
             <a
               href="/settings"
