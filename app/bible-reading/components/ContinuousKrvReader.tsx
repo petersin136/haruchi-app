@@ -256,10 +256,18 @@ export default function ContinuousKrvReader({
       if (growAbove > 0) {
         const sr = scrollRootOf(root);
         suppressScrollEmitRef.current = true;
-        freezeUntilRef.current = Date.now() + 300;
+        freezeUntilRef.current = Math.max(
+          freezeUntilRef.current,
+          Date.now() + 300,
+        );
         setScrollTop(sr, getScrollTop(sr) + growAbove);
         requestAnimationFrame(() => {
-          suppressScrollEmitRef.current = false;
+          if (
+            jumpLockRef.current == null &&
+            Date.now() >= compensateAboveUntilRef.current
+          ) {
+            suppressScrollEmitRef.current = false;
+          }
         });
       }
       if (!changed) return;
@@ -307,7 +315,9 @@ export default function ContinuousKrvReader({
         suppressScrollEmitRef.current = true;
         setScrollTop(root, getScrollTop(root) + added);
         requestAnimationFrame(() => {
-          suppressScrollEmitRef.current = false;
+          if (jumpLockRef.current == null) {
+            suppressScrollEmitRef.current = false;
+          }
         });
       }
     } else if (lo > prevLo) {
@@ -399,10 +409,11 @@ export default function ContinuousKrvReader({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bookId]);
 
-  // 같은 장이라도 서랍·검색 nonce 만 — chapter deps 금지.
-  // chapter 를 넣으면 cont 활성장(19→20→22) emit 때마다 setSpreadBase 되어 화면이 깜빡임.
+  // 양면만 nonce 로 흐름을 잠근다. 세로는 렌더의 externalJump 가 점프를 잡는다.
+  // 여기서도 lock 하면 정렬이 끝난 뒤에 pending 이 다시 켜져 한 번 더 튕긴다.
+  // chapter deps 금지 — 스크롤 emit 때마다 setSpreadBase 되면 화면이 깜빡인다.
   useEffect(() => {
-    if (alignNonce <= 0) return;
+    if (alignNonce <= 0 || !spreadOn) return;
     lockSpreadJump(chapter);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [alignNonce]);
