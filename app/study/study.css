@@ -648,7 +648,7 @@ html:has(.study-root) body::-webkit-scrollbar,
   white-space: nowrap;
   color: #b3261e;
   font-family: var(--font-nanum-pen), "Nanum Pen Script", cursive;
-  font-size: 34px;
+  font-size: 25.5px;
   font-weight: 400;
   line-height: 1;
   padding: 0;
@@ -1467,6 +1467,52 @@ html[data-study-chrome="0"] .study-ws-tab.study-ws-ribbon {
   transform: none !important;
 }
 
+/* 책·장 서랍 — 뷰포트 맨 오른쪽 손잡이 (원어 리본과 대칭) */
+.study-loc-tab.study-loc-ribbon {
+  position: fixed;
+  z-index: 53;
+  top: var(--loc-tab-top, calc(50% - 60px));
+  right: 0;
+  left: auto;
+  transform: none;
+  box-sizing: border-box;
+  width: 22px;
+  height: 120px;
+  padding: 0;
+  margin: 0;
+  border: none;
+  border-radius: 14px 0 0 14px;
+  background: rgba(255, 252, 247, 0.94);
+  color: #6b6258;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow:
+    -4px 6px 20px rgba(40, 28, 16, 0.08),
+    inset 0 0 0 1px rgba(40, 28, 16, 0.06);
+  pointer-events: auto;
+  touch-action: manipulation;
+}
+
+.study-loc-ribbon-grip {
+  width: 3px;
+  height: 36px;
+  border-radius: 999px;
+  background: rgba(120, 100, 80, 0.45);
+}
+
+html[data-study-chrome="0"] .study-loc-tab.study-loc-ribbon {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+@media (max-width: 768px) {
+  .study-loc-tab.study-loc-ribbon {
+    display: none !important;
+  }
+}
+
 .study-ws-gloss-main {
   margin: 6px 0 0;
   font-size: 15px;
@@ -2220,10 +2266,15 @@ html[data-study-spread="1"] .brp-page {
 
 html[data-study-chrome="0"] .brp-mobile-topbar,
 html[data-study-chrome="0"] .study-spread-pager-row,
-html[data-study-chrome="0"] .study-spread-runhead,
 html[data-study-chrome="0"] .study-spread-folio {
   opacity: 0;
   pointer-events: none;
+}
+
+/* 책·장 런헤드는 크롬 숨김과 무관 — 장소 선택의 주 진입점 */
+html[data-study-chrome="0"] .study-spread-runhead.study-loc-trigger {
+  opacity: 1;
+  pointer-events: auto;
 }
 
 html[data-study-chrome="1"] .brp-mobile-topbar {
@@ -2290,6 +2341,14 @@ html[data-study-spread="1"] .brp-tabbar {
   display: flex;
   flex-direction: column;
   align-items: center;
+  /* 기본 .study-layout 의 center 상속 시 높이 초과분이 위·아래로 잘림 */
+  justify-content: flex-start;
+  overflow: hidden;
+}
+
+/* measureSpread 의 TOP_INSET 과 맞춤 — 높이만 줄이고 위로 안 밀리면 아래에만 빈칸 */
+.study-root.is-spread .study-layout {
+  padding-top: 20px;
 }
 
 .brp-mobile-topbar,
@@ -2381,7 +2440,8 @@ button.study-spread-runhead.study-loc-trigger {
   appearance: none;
   border: none;
   background: transparent;
-  padding: 0;
+  top: 0;
+  padding: 10px 14px 4px;
   margin: 0;
   font: inherit;
   color: inherit;

@@ -13,6 +13,10 @@ export const STUDY_SPREAD_PAD_OUTER = 48;
 export const STUDY_SPREAD_PAD_FOLD = 32;
 /** 펼침 상자 좌우 바깥 여백 */
 export const STUDY_SPREAD_OUTER = 20;
+/** 펼침 상자 위쪽 여백(런헤드·책 가장자리가 뷰포트에 붙지 않게) */
+export const STUDY_SPREAD_TOP_INSET = 20;
+/** .study-spread-pager margin: 6px auto 10px */
+export const STUDY_SPREAD_PAGER_MARGIN = 16;
 export const STUDY_SPREAD_TOPBAR = 46;
 export const STUDY_SPREAD_BAR_H = 30;
 export const STUDY_SPREAD_PGNUM_H = 28;

@@ -40,9 +40,38 @@ export function pickPrimary(expands: Float32Array, focusFloat: number): number {
 }
 
 /**
+ * Stripe식 원근: 포커스 왼쪽 책은 −yaw(안쪽 옆면), 오른쪽은 +yaw.
+ * 열리면 focus.yaw 로 보간.
+ */
+export function bookYaw(
+  index: number,
+  focusFloat: number,
+  expand: number,
+  theme: ShelfTheme,
+  hoverAmt = 0,
+): number {
+  const open = Math.max(0, Math.min(1, expand));
+  const dist = index - focusFloat;
+  const ad = Math.abs(dist);
+  // Stripe: 이웃(|d|≈1)이 가장 많이 기울어 표지 안쪽이 보임. 멀수록 약해짐.
+  // (예전 dist/3.5 는 이웃이 거의 안 기울어 납작해 보였음)
+  const falloff =
+    ad < 0.02 ? 0 : Math.max(0, Math.min(1, 1.05 - (ad - 1) * 0.22));
+  const tilt =
+    ad < 0.02 ? 0 : Math.sign(dist) * theme.focus.maxNeighborTilt * falloff;
+  const hoverTilt =
+    hoverAmt > 0 && ad >= 0.02
+      ? Math.sign(dist) * theme.focus.hoverYaw * hoverAmt
+      : hoverAmt > 0
+        ? theme.focus.hoverYaw * 0.35 * hoverAmt
+        : 0;
+  return (tilt + hoverTilt) * (1 - open) + theme.focus.yaw * open;
+}
+
+/**
  * 왼쪽부터 이어 붙이기.
  * 각 책: [여유*e][화면 발자국 폭][여유*e] 뒤이어 [틈]
- * 발자국 = yaw 반영 AABB (primary만 회전)
+ * 발자국 = yaw 반영 AABB (이웃 원근 tilt 포함)
  */
 export function slotWidths(
   books: ShelfBook[],
@@ -57,6 +86,7 @@ export function slotWidths(
   lefts: Float32Array;
   rights: Float32Array;
   primary: number;
+  yaws: Float32Array;
 } {
   const gapPx = narrow ? theme.layout.gapPxMobile : theme.layout.gapPxDesktop;
   const marginPx = narrow
@@ -71,27 +101,37 @@ export function slotWidths(
   const centers = new Float32Array(books.length);
   const lefts = new Float32Array(books.length);
   const rights = new Float32Array(books.length);
+  const yaws = new Float32Array(books.length);
+  /* 닫힌 책도 두께를 유지해야 기울였을 때 표지 띠가 보임 */
+  const closedDepth = theme.book.depth * 0.94 * 0.9;
   let x = 0;
   for (let i = 0; i < books.length; i += 1) {
     const e = expands[i];
-    // primary만 열면 0.5 경계에서 yaw가 한 책에 붙었다 떨어져 끊김 — e>0인 책은 모두 보간
-    const open = e > 0.02;
-    const yaw = open ? theme.focus.yaw * e : 0;
-    const scale = open ? 1 + (scaleBoost - 1) * e : 1;
-    const face =
-      2 *
-      halfWidthX(books[i].thickness, theme.book.depth * 0.94 * scale, yaw);
+    const yaw = bookYaw(i, focusFloat, e, theme);
+    yaws[i] = yaw;
+    const scale = 1 + (scaleBoost - 1) * e;
+    const depth = e > 0.02 ? theme.book.depth * 0.94 * scale : closedDepth;
+    const face = 2 * halfWidthX(books[i].thickness, depth, yaw);
+    /* 닫힌 책: 메시·기울기가 틈을 잠식하지 않게 */
+    const closedSidePad = (1 - e) * books[i].thickness * 0.06;
     const side = margin * e;
-    x += side;
+    x += side + closedSidePad;
     lefts[i] = x;
     x += face;
     rights[i] = x;
-    x += side;
+    x += side + closedSidePad;
     centers[i] = (lefts[i] + rights[i]) / 2;
-    widths[i] = face + 2 * side;
-    if (i < books.length - 1) x += gap;
+    widths[i] = face + 2 * side + 2 * closedSidePad;
+    if (i < books.length - 1) {
+      /* 열린 표지 옆만 추가 암부 — 스파인끼리는 gap 유지 */
+      const openPad =
+        gap *
+        0.25 *
+        Math.max(expands[i], expands[i + 1] ?? 0);
+      x += gap + openPad;
+    }
   }
-  return { widths, centers, expands, lefts, rights, primary };
+  return { widths, centers, expands, lefts, rights, primary, yaws };
 }
 
 export function focusCenterX(centers: Float32Array, focusFloat: number): number {

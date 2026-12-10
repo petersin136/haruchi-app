@@ -5,10 +5,11 @@ import ShelfExperience from "./ShelfExperience";
 
 export const metadata: Metadata = { title: "하루치 서재" };
 
-/** /shelf 전용 영어 세리프. */
+/** /shelf 전용 영어 세리프 — Stripe Press식 이탤릭 디스플레이 */
 const shelfCormorant = Cormorant_Garamond({
   subsets: ["latin"],
-  weight: ["400", "500"],
+  weight: ["300", "400", "500", "600"],
+  style: ["normal", "italic"],
   variable: "--font-shelf-cormorant",
   display: "swap",
   preload: true,
@@ -16,11 +17,11 @@ const shelfCormorant = Cormorant_Garamond({
 
 /**
  * 루트 layout 의 Noto Serif KR 은 400·500·600·700.
- * 시안 300 을 쓰기 위해 /shelf 에서 300·500 을 추가로 불러온다.
+ * 책등 박 글자는 400. UI 300·500 도 유지.
  */
 const shelfNotoSerif = Noto_Serif_KR({
   subsets: ["latin"],
-  weight: ["300", "500"],
+  weight: ["300", "400", "500"],
   variable: "--font-shelf-noto-serif",
   display: "swap",
   preload: true,

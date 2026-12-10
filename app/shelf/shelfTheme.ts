@@ -92,6 +92,12 @@ export type ShelfTheme = {
     maxNeighborTilt: number;
     /** 표지 반폭 + 옆책 X반폭 위에 더하는 여유 */
     pushMargin: number;
+    hoverZ: number;
+    hoverLift: number;
+    hoverScale: number;
+    hoverFollow: number;
+    /** 호버 시 가운데를 향해 살짝 더 여는 각 (라디안) */
+    hoverYaw: number;
   };
   book: {
     depth: number;
@@ -147,117 +153,144 @@ export type ShelfTheme = {
 };
 
 export const DEFAULT_SHELF_THEME: ShelfTheme = {
+  /** Stripe 실측: 책등 T/H ≈ 0.10, gap/spine ≈ 0.35. 스카이라인 ±4% */
+  /** 높이 통일 — 들쭉날쭉 스카이라인 금지 */
   categories: [
-    { id: "law", label: "율법서", cloth: "#8C6A5D", height: 1.72 },
-    { id: "history", label: "역사서", cloth: "#7D8270", height: 1.72 },
-    { id: "poetry", label: "시가서", cloth: "#C9AFA3", height: 1.72 },
-    { id: "major", label: "대선지서", cloth: "#3A4556", height: 1.72 },
-    { id: "minor", label: "소선지서", cloth: "#8E9AA5", height: 1.72 },
-    { id: "gospel", label: "복음서", cloth: "#EEEAE2", height: 1.72 },
-    { id: "acts", label: "사도행전", cloth: "#B8956A", height: 1.72 },
-    { id: "paul", label: "바울서신", cloth: "#6E8075", height: 1.72 },
-    { id: "general", label: "공동서신", cloth: "#C2B6A6", height: 1.72 },
-    { id: "revelation", label: "요한계시록", cloth: "#4E3F4B", height: 1.72 },
+    { id: "law", label: "율법서", cloth: "#8C6A5D", height: 1.1 },
+    { id: "history", label: "역사서", cloth: "#7D8270", height: 1.1 },
+    { id: "poetry", label: "시가서", cloth: "#C9AFA3", height: 1.1 },
+    { id: "major", label: "대선지서", cloth: "#3A4556", height: 1.1 },
+    { id: "minor", label: "소선지서", cloth: "#8E9AA5", height: 1.1 },
+    { id: "gospel", label: "복음서", cloth: "#EEEAE2", height: 1.1 },
+    { id: "acts", label: "사도행전", cloth: "#B8956A", height: 1.1 },
+    { id: "paul", label: "바울서신", cloth: "#6E8075", height: 1.1 },
+    { id: "general", label: "공동서신", cloth: "#C2B6A6", height: 1.1 },
+    { id: "revelation", label: "요한계시록", cloth: "#4E3F4B", height: 1.1 },
   ],
   variantAmpL: 0.09,
   variantAmpH: 6,
   toneMapping: "Neutral",
   exposure: 1.02,
   lights: {
-    ambient: 0.34,
-    hemisphere: 0.48,
-    directional: 0.55,
-    environment: 0.42,
+    /** 키로 옆면 명암, 필은 과하지 않게 */
+    ambient: 0.18,
+    hemisphere: 0.3,
+    directional: 1.15,
+    environment: 0.3,
   },
   shadows: {
-    mapSizeDesktop: 1024,
-    mapSizeMobile: 512,
-    strength: 0.12,
-    bias: -0.0005,
-    normalBias: 0.025,
-    radius: 10,
-    floatDrop: 0.1,
-    floatMaxDeltaL: 0.12,
-    floatFocusScale: 1.55,
+    mapSizeDesktop: 2048,
+    mapSizeMobile: 1024,
+    strength: 0.22,
+    bias: -0.0004,
+    normalBias: 0.02,
+    radius: 6,
+    floatDrop: 0.08,
+    floatMaxDeltaL: 0.1,
+    floatFocusScale: 1.25,
   },
-  gapFromAvgThickness: 0.18,
-  gapDarkness: 0.12,
-  bgBase: "#E9E5DE",
+  gapFromAvgThickness: 0.3,
+  /** 틈 AO — 넓은 암부에서도 접촉면 명암 */
+  gapDarkness: 0.85,
+  /**
+   * Stripe Press 벽 (배경 전용):
+   * 레퍼런스 대비 우리 쪽이 밝고 채도 높은 그린 → 어둡고 차분한 올리브.
+   * #2e3228 (rgb 46,50,40). 입자 유지.
+   */
+  bgBase: "#2e3228",
   bgMixFromCloth: 0,
-  bgTransitionMs: 600,
+  bgTransitionMs: 700,
   bg: {
-    chroma: 0.03,
-    LDarkBook: 0.87,
-    LMidBook: 0.83,
-    LLightBook: 0.43,
-    minDeltaL: 0.25,
-    darkBookLMax: 0.5,
-    lightBookLMin: 0.72,
+    chroma: 0.018,
+    LDarkBook: 0.3,
+    LMidBook: 0.295,
+    LLightBook: 0.28,
+    minDeltaL: 0.04,
+    darkBookLMax: 0.45,
+    lightBookLMin: 0.7,
   },
   layout: {
-    gapPxDesktop: 8,
-    gapPxMobile: 5,
-    /** 옆면 ≤6px 위해 표지 여유를 최소화(이웃이 시야 밖으로 밀리지 않게) */
-    coverSideMarginPxDesktop: 14,
+    /**
+     * REF Hamming 표지 옆 암부 ~52px, 스파인 사이는 그보다 좁게.
+     * 체감 0.6mm(헤어라인) → 뚜렷한 암부 칼럼.
+     */
+    gapPxDesktop: 16,
+    gapPxMobile: 10,
+    coverSideMarginPxDesktop: 16,
     coverSideMarginPxMobile: 10,
-    cornerRadiusPx: 2.5,
-    spineWidthRatioDesktop: 0.06,
-    spineWidthRatioMobile: 0.125,
-    maxSideFacePx: 6,
+    cornerRadiusPx: 5,
+    spineWidthRatioDesktop: 0.085,
+    spineWidthRatioMobile: 0.15,
+    maxSideFacePx: 16,
   },
   studyPaper: "#FBF7EE",
   studyFadeMs: 250,
   focus: {
-    z: 0.28,
+    z: 0.26,
     yaw: -Math.PI / 2,
-    lift: 0.008,
+    lift: 0.006,
     sigma: 0.055,
-    maxNeighborTilt: 0,
+    /** Stripe: 이웃 ~24° — 표지 면·이름이 틈에서 분명히 읽힘 */
+    maxNeighborTilt: 0.42,
     pushMargin: 0,
+    /** 호버: 살짝 앞·살짝 열림 (장난감 점프 금지) */
+    hoverZ: 0.035,
+    hoverLift: 0.004,
+    hoverScale: 0.012,
+    hoverFollow: 0,
+    hoverYaw: 0.1,
   },
   book: {
-    /** 세로로 긴 책 — 책등 얇게 */
-    depth: 0.82,
-    minThickness: 0.055,
-    maxThickness: 0.11,
-    coverOverhang: 0.01,
-    cornerRadius: 0.0035,
-    cornerSegments: 3,
+    /** 세로로 긴 표지 — depth 키우면 반쪽 화면에서 카메라가 밀려 작아짐 */
+    depth: 0.72,
+    minThickness: 0.145,
+    maxThickness: 0.22,
+    coverOverhang: 0.008,
+    cornerRadius: 0.055,
+    cornerSegments: 6,
   },
   ink: {
-    onDark: "#F3EFE7",
+    /** Stripe Press 타이틀 골드 실측 median #ca9e4c */
+    onDark: "#CA9E4C",
     onLight: "#2B2A28",
     opacity: 0.88,
     darkLThreshold: 0.55,
   },
   grain: {
-    strength: 0.14,
-    normalStrength: 0.12,
-    roughness: 0.92,
-    wallStrength: 0,
+    strength: 0.16,
+    /** 힌지·결이 읽히게 */
+    normalStrength: 0.38,
+    roughness: 0.84,
+    /** 3D 벽은 약하게. 고운 결은 CSS wall-grain-fine */
+    wallStrength: 0.35,
   },
   coverTitlePlacement: "top",
-  showSpecialPattern: true,
+  /** 싸구려 물결 패턴 끄기 — 천 결로만 */
+  showSpecialPattern: false,
   tapSlopPx: 6,
   fallback: {
     windowMs: 3000,
     minAvgFps: 30,
   },
   framing: {
-    coverWidthRatioDesktop: 0.22,
-    coverWidthRatioMobile: 0.42,
-    coverHeightRatioDesktop: 0.7,
-    coverHeightRatioMobile: 0.64,
-    focusGrowMax: 0.08,
-    focusScaleBoost: 0.012,
-    topClearancePx: 24,
-    bottomClearancePx: 40,
+    /**
+     * 분할 반폭(aspect≈1.18)에서도 높이 제약 승리 → 책 ~66–72%.
+     * depth 키우면 폭 제약이 이겨 책이 작아짐(버그).
+     */
+    coverWidthRatioDesktop: 0.4,
+    coverWidthRatioMobile: 0.55,
+    coverHeightRatioDesktop: 0.62,
+    coverHeightRatioMobile: 0.56,
+    focusGrowMax: 0.14,
+    focusScaleBoost: 0.05,
+    topClearancePx: 72,
+    bottomClearancePx: 48,
   },
   camera: {
     fovDesktop: 13,
     fovMobile: 14,
-    zDesktop: 11,
-    zMobile: 10,
+    zDesktop: 8.6,
+    zMobile: 7.8,
   },
 };
 

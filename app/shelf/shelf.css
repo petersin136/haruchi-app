@@ -2,6 +2,9 @@
 
 .shelf-page {
   --shelf-ink: inherit;
+  /* Stripe Press 타이틀 골드 — active #ca9e4c, soft #b89248 */
+  --shelf-title-gold: #ca9e4c;
+  --shelf-title-gold-soft: #b89248;
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
@@ -10,6 +13,20 @@
   overflow: hidden;
   position: relative;
   transition: background 600ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+/* 화면 단위 고운 그레인 — 저주파 뭉개 얼룩 없음. canvas(0) 위 · UI(2+) 아래 */
+.shelf-page::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  opacity: 0.22;
+  mix-blend-mode: soft-light;
+  background-image: url("/shelf/textures/wall-grain-fine.png");
+  background-size: 100px 100px;
+  background-repeat: repeat;
 }
 
 .shelf-page.is-fading {
@@ -28,7 +45,8 @@
 }
 
 .shelf-top {
-  padding: 18px 22px 0;
+  /* Stripe REF: 금선 ≈ 10.4%H @720 → ~75px */
+  padding: 32px 28px 0;
   position: absolute;
   top: 0;
   left: 0;
@@ -36,6 +54,9 @@
   z-index: 2;
   background: transparent;
   pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
 }
 
 .shelf-top .shelf-link {
@@ -55,7 +76,7 @@
 }
 
 .shelf-link {
-  margin-top: 8px;
+  margin-top: 6px;
   padding: 0;
   border: 0;
   background: transparent;
@@ -72,30 +93,46 @@
   opacity: 1;
 }
 
+/* Stripe REF: 금선 ≈ 10%H — 타이틀은 선 아래, 숨 쉴 간격 */
 .shelf-rule {
-  margin-top: 12px;
+  /* REF 금선 ≈ 10.4%H — 브랜드·링크 아래 */
+  margin-top: 8px;
+  margin-left: -28px;
+  margin-right: -28px;
   height: 1px;
-  background: currentColor;
-  opacity: 0.18;
+  background: #ca9e4c;
+  box-shadow: none;
+  opacity: 1;
+  flex-shrink: 0;
+  position: relative;
+  z-index: 3;
 }
 
 .shelf-titles {
   display: flex;
-  gap: 28px;
-  padding: 0 22px;
+  gap: clamp(22px, 2.8vw, 40px);
+  margin: 0;
+  /* 금선 → 타이틀 숨 쉴 여유 (REF) */
+  padding: 36px 0 0;
   overflow: hidden;
   white-space: nowrap;
-  mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 1.5%, #000 98.5%, transparent);
   align-items: baseline;
   justify-content: center;
-  min-height: 72px;
-  position: absolute;
-  top: 72px;
-  left: 0;
-  right: 0;
-  z-index: 2;
+  width: 100%;
+  box-sizing: border-box;
+  position: relative;
+  z-index: 1;
+  top: auto;
+  left: auto;
+  right: auto;
+  min-height: 0;
   background: transparent;
   pointer-events: none;
+  color: var(--shelf-title-gold);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: geometricPrecision;
 }
 
 .shelf-title-item {
@@ -105,30 +142,42 @@
   flex: 0 0 auto;
 }
 
+.shelf-title-item.is-active {
+  color: var(--shelf-title-gold);
+}
+
 .shelf-title-en {
   font-family: var(--shelf-cormorant, "Cormorant Garamond", serif);
-  font-size: clamp(28px, 4.2vw, 48px);
-  font-weight: 500;
-  letter-spacing: 0.01em;
+  font-style: italic;
+  /* REF: 가느다란 이탤릭 — 400도 두꺼워 보임 → 300 */
+  font-size: clamp(32px, 4.6vw, 56px);
+  font-weight: 300;
+  letter-spacing: 0.005em;
   line-height: 1;
+  color: #ca9e4c;
   text-box-trim: trim-both;
   text-box-edge: text alphabetic;
 }
 
 .shelf-title-kr {
   margin-top: 6px;
-  font-size: 13px;
-  font-weight: 300;
-  opacity: 0.85;
+  font-size: 11px;
+  font-weight: 400;
+  opacity: 0.8;
+  letter-spacing: 0.04em;
+  color: var(--shelf-title-gold-soft);
   text-box-trim: trim-both;
   text-box-edge: cap alphabetic;
 }
 
 .shelf-title-side {
   font-family: var(--shelf-cormorant, "Cormorant Garamond", serif);
-  font-size: clamp(18px, 2.4vw, 28px);
-  font-weight: 400;
-  letter-spacing: 0.02em;
+  font-style: italic;
+  font-size: clamp(20px, 2.8vw, 36px);
+  font-weight: 300;
+  letter-spacing: 0.005em;
+  color: #b89248;
+  opacity: 0.85;
   text-box-trim: trim-both;
   text-box-edge: text alphabetic;
 }
@@ -359,13 +408,23 @@
 }
 
 @media (max-width: 800px) {
+  .shelf-rule {
+    margin-left: -16px;
+    margin-right: -16px;
+    height: 2.5px;
+  }
   .shelf-titles {
-    min-height: 56px;
-    gap: 18px;
-    padding-top: 12px;
+    gap: 22px;
+    padding: 12px 0 0;
+    justify-content: center;
   }
   .shelf-title-en {
-    font-size: 26px;
+    font-size: 28px;
+    font-weight: 300;
+  }
+  .shelf-title-side {
+    font-size: 18px;
+    font-weight: 300;
   }
   .shelf-stage {
     min-height: 420px;
@@ -375,4 +434,64 @@
     padding-left: 16px;
     padding-right: 16px;
   }
+}
+
+/* SHELF-4 lookdev */
+.shelf-lookdev .shelf-stage {
+  min-height: 100dvh;
+}
+.lookdev-panel {
+  position: absolute;
+  right: 18px;
+  top: 18px;
+  z-index: 5;
+  width: min(280px, calc(100vw - 32px));
+  padding: 14px 16px 16px;
+  border-radius: 10px;
+  background: color-mix(in oklab, canvas 82%, transparent);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.12);
+  pointer-events: auto;
+}
+.lookdev-title {
+  margin: 0 0 10px;
+  font-size: 13px;
+  letter-spacing: 0.04em;
+  opacity: 0.85;
+}
+.lookdev-label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 10px 0 0;
+  font-size: 12px;
+  opacity: 0.9;
+}
+.lookdev-label select,
+.lookdev-label input[type="range"] {
+  width: 100%;
+}
+.lookdev-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.lookdev-chip {
+  border: 1px solid color-mix(in oklab, currentColor 28%, transparent);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.lookdev-chip.is-on {
+  background: color-mix(in oklab, currentColor 14%, transparent);
+}
+.lookdev-note {
+  margin: 12px 0 0;
+  font-size: 11px;
+  opacity: 0.7;
 }

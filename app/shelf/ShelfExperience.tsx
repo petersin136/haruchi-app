@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { BookId } from "../bible-reading/books";
 import {
@@ -11,6 +11,7 @@ import {
   shelfBook,
   shouldUseFlatShelf,
 } from "./catalog";
+import type { LookdevHandle } from "./mountLookdev";
 import type { ShelfHandle } from "./mountShelf";
 import { lastChapterFromReadLog } from "./readLogChapter";
 import ShelfDebug from "./ShelfDebug";
@@ -30,6 +31,9 @@ export default function ShelfExperience({
   notoSerifFamily,
 }: Props) {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const lookdev = searchParams.get("lookdev") === "1";
+  const debug = searchParams.has("debug");
   const pageRef = useRef<HTMLElement>(null);
   const titlesRef = useRef<HTMLDivElement>(null);
   const bottomRef = useRef<HTMLElement>(null);
@@ -42,16 +46,14 @@ export default function ShelfExperience({
   const [mode, setMode] = useState<"3d" | "flat">("3d");
   const [catalogOpen, setCatalogOpen] = useState(false);
   const [fading, setFading] = useState(false);
-  const debug =
-    typeof window !== "undefined" &&
-    new URLSearchParams(window.location.search).has("debug");
 
   const focus = shelfBook(focusId);
   const ink = menuInkForBackground(bg, theme);
   const titleStrip = useMemo(() => {
     const i = SHELF_BOOKS.findIndex((b) => b.id === focusId);
-    const from = Math.max(0, i - 4);
-    const to = Math.min(SHELF_BOOKS.length, i + 5);
+    // Stripe: 포커스 ±2~3 — 크게 읽히게
+    const from = Math.max(0, i - 3);
+    const to = Math.min(SHELF_BOOKS.length, i + 4);
     return SHELF_BOOKS.slice(from, to).map((b, idx) => {
       const abs = from + idx;
       return {
@@ -77,6 +79,7 @@ export default function ShelfExperience({
   const goStudy = (id: BookId) => goStudyRef.current(id);
 
   useEffect(() => {
+    if (lookdev) return;
     if (mode === "flat") return;
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -92,12 +95,12 @@ export default function ShelfExperience({
         theme: DEFAULT_SHELF_THEME,
         getChromeInsets: () => {
           const page = pageRef.current?.getBoundingClientRect();
-          const titles = titlesRef.current?.getBoundingClientRect();
           const bottom = bottomRef.current?.getBoundingClientRect();
-          if (!page) return { top: 140, bottom: 64 };
+          // Stripe: 타이틀은 오버레이 — 책 framing에 타이틀 높이 빼지 않음
+          if (!page) return { top: 72, bottom: 56 };
           return {
-            top: titles ? Math.max(0, titles.bottom - page.top) : 140,
-            bottom: bottom ? Math.max(0, page.bottom - bottom.top) : 64,
+            top: 72,
+            bottom: bottom ? Math.max(0, page.bottom - bottom.top) : 56,
           };
         },
         onFocus: (id, background) => {
@@ -136,7 +139,7 @@ export default function ShelfExperience({
       engineRef.current = null;
       setEngine(null);
     };
-  }, [mode, cormorantFamily, notoSerifFamily]);
+  }, [lookdev, mode, cormorantFamily, notoSerifFamily]);
 
   useEffect(() => {
     if (shouldUseFlatShelf()) setMode("flat");
@@ -147,6 +150,15 @@ export default function ShelfExperience({
   }, [theme]);
 
   const badContrast = contrastReport(theme).filter((r) => r.ratio < 4.5);
+
+  if (lookdev) {
+    return (
+      <LookdevExperience
+        cormorantFamily={cormorantFamily}
+        notoSerifFamily={notoSerifFamily}
+      />
+    );
+  }
 
   return (
     <main
@@ -193,34 +205,34 @@ export default function ShelfExperience({
             전체 목록
           </button>
         </div>
+        {/* 금색 선은 타이틀 위 — 글자와 겹치지 않게 */}
         <div className="shelf-rule" aria-hidden />
+        {mode !== "flat" ? (
+          <div className="shelf-titles" ref={titlesRef} aria-hidden>
+            {titleStrip.map((b) => (
+              <span
+                key={b.id}
+                className={`shelf-title-item${b.active ? " is-active" : ""}`}
+                style={{
+                  opacity: b.active ? 1 : Math.max(0.5, 0.88 - b.dist * 0.06),
+                }}
+              >
+                {b.active ? (
+                  <>
+                    <span className="shelf-title-en">{b.nameEn}</span>
+                    <span className="shelf-title-kr">
+                      {b.name}
+                      <sup className="shelf-sup">{b.testament}</sup>
+                    </span>
+                  </>
+                ) : (
+                  <span className="shelf-title-side">{b.nameEn}</span>
+                )}
+              </span>
+            ))}
+          </div>
+        ) : null}
       </header>
-
-      {mode !== "flat" ? (
-        <div className="shelf-titles" ref={titlesRef} aria-hidden>
-          {titleStrip.map((b) => (
-            <span
-              key={b.id}
-              className={`shelf-title-item${b.active ? " is-active" : ""}`}
-              style={{
-                opacity: b.active ? 1 : Math.max(0.25, 0.35 - b.dist * 0.02),
-              }}
-            >
-              {b.active ? (
-                <>
-                  <span className="shelf-title-en">{b.nameEn}</span>
-                  <span className="shelf-title-kr">
-                    {b.name}
-                    <sup className="shelf-sup">{b.testament}</sup>
-                  </span>
-                </>
-              ) : (
-                <span className="shelf-title-side">{b.nameEn}</span>
-              )}
-            </span>
-          ))}
-        </div>
-      ) : null}
 
       <footer className="shelf-bottom" ref={bottomRef}>
         <p className="shelf-now">
@@ -352,5 +364,142 @@ function CatalogOverlay({
         ))}
       </div>
     </div>
+  );
+}
+
+function LookdevExperience({
+  cormorantFamily,
+  notoSerifFamily,
+}: Props) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const handleRef = useRef<LookdevHandle | null>(null);
+  const [bg, setBg] = useState(SHELF_BOOKS[0].background);
+  const [bookIndex, setBookIndex] = useState(() => {
+    const i = SHELF_BOOKS.findIndex((b) => b.categoryId === "major");
+    return i >= 0 ? i : 22;
+  });
+  const [angle, setAngle] = useState<0 | 20 | 45>(0);
+  const [lightAz, setLightAz] = useState(-25);
+  const ink = menuInkForBackground(bg, DEFAULT_SHELF_THEME);
+
+  const majorIdx = SHELF_BOOKS.findIndex((b) => b.categoryId === "major");
+  const gospelIdx = SHELF_BOOKS.findIndex((b) => b.categoryId === "gospel");
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    let dead = false;
+    let handle: LookdevHandle | null = null;
+    void import("./mountLookdev").then((mod) => {
+      if (dead) return;
+      handle = mod.mountLookdev({
+        canvas,
+        serifKr: notoSerifFamily,
+        serifEn: cormorantFamily,
+        theme: DEFAULT_SHELF_THEME,
+        onBackground: (hex) => {
+          if (!dead) setBg(hex);
+        },
+      });
+      handleRef.current = handle;
+      handle.setBookIndex(bookIndex);
+      handle.setAngleDeg(angle);
+      handle.setLightAzimuth(lightAz);
+    });
+    return () => {
+      dead = true;
+      handle?.dispose();
+      handleRef.current = null;
+    };
+    // mount once
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cormorantFamily, notoSerifFamily]);
+
+  useEffect(() => {
+    handleRef.current?.setBookIndex(bookIndex);
+  }, [bookIndex]);
+  useEffect(() => {
+    handleRef.current?.setAngleDeg(angle);
+  }, [angle]);
+  useEffect(() => {
+    handleRef.current?.setLightAzimuth(lightAz);
+  }, [lightAz]);
+
+  return (
+    <main
+      className="shelf-page shelf-lookdev"
+      style={{
+        background: bg,
+        color: ink,
+        ["--shelf-cormorant" as string]: cormorantFamily,
+        ["--shelf-noto" as string]: notoSerifFamily,
+      }}
+    >
+      <div className="shelf-stage">
+        <canvas
+          ref={canvasRef}
+          className="shelf-canvas"
+          aria-label="룩데브 책 한 권"
+        />
+      </div>
+      <aside className="lookdev-panel">
+        <p className="lookdev-title">SHELF-4 Lookdev</p>
+        <label className="lookdev-label">
+          책
+          <select
+            value={bookIndex}
+            onChange={(e) => setBookIndex(Number(e.target.value))}
+          >
+            {SHELF_BOOKS.map((b, i) => (
+              <option key={b.id} value={i}>
+                {b.name} · {b.nameEn}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div className="lookdev-row">
+          <button
+            type="button"
+            className="lookdev-chip"
+            onClick={() => setBookIndex(Math.max(0, majorIdx))}
+          >
+            대선지서
+          </button>
+          <button
+            type="button"
+            className="lookdev-chip"
+            onClick={() => setBookIndex(Math.max(0, gospelIdx))}
+          >
+            복음서
+          </button>
+        </div>
+        <p className="lookdev-label">각도</p>
+        <div className="lookdev-row">
+          {([0, 20, 45] as const).map((d) => (
+            <button
+              key={d}
+              type="button"
+              className={`lookdev-chip${angle === d ? " is-on" : ""}`}
+              onClick={() => setAngle(d)}
+            >
+              {d}°
+            </button>
+          ))}
+        </div>
+        <label className="lookdev-label">
+          빛 방향 {lightAz}°
+          <input
+            type="range"
+            min={-90}
+            max={90}
+            value={lightAz}
+            onChange={(e) => setLightAz(Number(e.target.value))}
+          />
+        </label>
+        <p className="lookdev-note">
+          {SHELF_BOOKS[bookIndex]?.name} · 책등 ≈ 화면 높이 70%
+        </p>
+      </aside>
+    </main>
   );
 }

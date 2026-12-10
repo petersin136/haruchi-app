@@ -116,21 +116,9 @@ export function backgroundFromClothRules(
     lightBookLMin: number;
   },
 ): string {
-  const cloth = hexToOklch(clothHex);
-  let L: number;
-  if (cloth.L < bg.darkBookLMax) L = bg.LDarkBook;
-  else if (cloth.L >= bg.lightBookLMin) L = bg.LLightBook;
-  else L = bg.LMidBook;
-  if (Math.abs(L - cloth.L) < bg.minDeltaL) {
-    const up = Math.min(0.92, cloth.L + bg.minDeltaL);
-    const down = Math.max(0.08, cloth.L - bg.minDeltaL);
-    // 짙은 책→밝은 배경, 밝은 책→짙은 배경, 중간은 밝은 쪽 유지
-    if (cloth.L < bg.darkBookLMax) L = up;
-    else if (cloth.L >= bg.lightBookLMin) L = down;
-    else L = up;
-  }
-  const C = Math.max(0.02, Math.min(0.04, bg.chroma));
-  return oklchToHex({ L, C, H: cloth.H });
+  // Stripe Press 벽 — 어두운 올리브 #2e3228 (밝고 채도 높은 그린 금지).
+  if (!clothHex || !bg) return "#2e3228";
+  return "#2e3228";
 }
 
 /** @deprecated 6~10% 섞기 — 사용 중단 */
@@ -196,6 +184,23 @@ export function darkenCloth(clothHex: string, deltaL = 0.08): string {
   return oklchToHex({
     L: Math.max(0.08, Math.min(0.92, o.L - deltaL)),
     C: o.C,
+    H: o.H,
+  });
+}
+
+/**
+ * 그림자/틈 AO용 — H·온기 유지한 채 L만 내림.
+ * 노란 책은 그림자에서도 검게 죽지 않고, 어두운 책은 더 깊게.
+ */
+export function shadeClothForShadow(clothHex: string, amount = 0.55): string {
+  const o = hexToOklch(clothHex);
+  const t = Math.max(0, Math.min(1, amount));
+  // 밝은 천 바닥 L 높게 → 머스타드가 그림자에서도 살아남음
+  const floor = o.L >= 0.6 ? 0.24 : o.L >= 0.45 ? 0.14 : 0.06;
+  const L = Math.max(floor, o.L * (1 - t * 0.7));
+  return oklchToHex({
+    L,
+    C: Math.max(0.006, o.C * (0.88 - t * 0.18)),
     H: o.H,
   });
 }

@@ -1,36 +1,126 @@
 import {
+  BufferAttribute,
+  BufferGeometry,
+  DoubleSide,
+  ExtrudeGeometry,
   Group,
   Mesh,
   MeshStandardMaterial,
   PlaneGeometry,
-  BoxGeometry,
+  Shape,
+  Vector3,
   type Material,
 } from "three";
-import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import type { ShelfBook } from "./catalog";
 import type { ShelfTheme } from "./shelfTheme";
 
 export type BookParts = {
   root: Group;
   body: Mesh;
-  cover: Mesh;
   spine: Mesh;
-  /** 앞·뒤 표지 면(±X) — 천색보다 어둡게 */
+  cover: Mesh;
   sideL: Mesh;
   sideR: Mesh;
-  /** 위·아래·앞쪽(책배) 속지 단면만 */
   pageTop: Mesh;
   pageBottom: Mesh;
   pageFore: Mesh;
-  /** 공중 그림자 평면 */
   floatShadow: Mesh;
+  wallShadow: Mesh;
 };
 
+function roundedRectShape(w: number, h: number, r: number): Shape {
+  const hw = w * 0.5;
+  const hh = h * 0.5;
+  const rr = Math.min(r, hw * 0.42, hh * 0.42);
+  const s = new Shape();
+  s.moveTo(-hw + rr, -hh);
+  s.lineTo(hw - rr, -hh);
+  s.quadraticCurveTo(hw, -hh, hw, -hh + rr);
+  s.lineTo(hw, hh - rr);
+  s.quadraticCurveTo(hw, hh, hw - rr, hh);
+  s.lineTo(-hw + rr, hh);
+  s.quadraticCurveTo(-hw, hh, -hw, hh - rr);
+  s.lineTo(-hw, -hh + rr);
+  s.quadraticCurveTo(-hw, -hh, -hw + rr, -hh);
+  return s;
+}
+
 /**
- * 양장 오브제 (Stripe 맞춤).
- * - 옆면(±X)은 천색(어둡게). 속지 흰 판 없음.
- * - 속지는 위·아래·앞(책배)에만.
- * - pageEdge(왼쪽 흰 판) 제거.
+ * 책등 볼록 곡면 — 가장자리로 갈수록 보드에 자연스럽게 붙음.
+ */
+export function createCurvedSpineGeometry(
+  thickness: number,
+  height: number,
+  depth: number,
+  bulge: number,
+  segX = 18,
+  segY = 8,
+): BufferGeometry {
+  const T = thickness;
+  const H = height;
+  const z0 = depth / 2;
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+
+  for (let iy = 0; iy <= segY; iy += 1) {
+    const v = iy / segY;
+    const y = (v - 0.5) * H;
+    for (let ix = 0; ix <= segX; ix += 1) {
+      const u = ix / segX;
+      const x = (u - 0.5) * T;
+      const t = u * 2 - 1;
+      const curve = 1 - t * t;
+      const z = z0 + bulge * curve;
+      positions.push(x, y, z);
+      const dzdx = -2 * t * (2 / T) * bulge;
+      const n = new Vector3(-dzdx, 0, 1).normalize();
+      normals.push(n.x, n.y, n.z);
+      uvs.push(u, v);
+    }
+  }
+  for (let iy = 0; iy < segY; iy += 1) {
+    for (let ix = 0; ix < segX; ix += 1) {
+      const a = iy * (segX + 1) + ix;
+      const b = a + 1;
+      const c = a + (segX + 1);
+      const d = c + 1;
+      indices.push(a, b, c, b, d, c);
+    }
+  }
+  const geo = new BufferGeometry();
+  geo.setAttribute("position", new BufferAttribute(new Float32Array(positions), 3));
+  geo.setAttribute("normal", new BufferAttribute(new Float32Array(normals), 3));
+  geo.setAttribute("uv", new BufferAttribute(new Float32Array(uvs), 2));
+  geo.setIndex(indices);
+  geo.computeBoundingSphere();
+  geo.computeBoundingBox();
+  return geo;
+}
+
+/**
+ * 표지 보드 — 면 실루엣 라운드 (두께 축에 묶인 RoundedBox 반경 한계를 피함).
+ * bevel 끄기: 베벨이 실루엣을 다시 각지게 만들던 문제.
+ */
+function createCoverBoardGeo(
+  faceW: number,
+  faceH: number,
+  boardT: number,
+  radius: number,
+): BufferGeometry {
+  const geo = new ExtrudeGeometry(roundedRectShape(faceW, faceH, radius), {
+    depth: boardT,
+    bevelEnabled: false,
+    curveSegments: 16,
+    steps: 1,
+  });
+  geo.translate(0, 0, -boardT / 2);
+  return geo;
+}
+
+/**
+ * 양장 — 표지 실루엣 라운드 + 메시 힌지 금지(텍스처 크리즈만).
  */
 export function makeBookParts(
   book: ShelfBook,
@@ -41,116 +131,129 @@ export function makeBookParts(
     side: Material;
     spine: MeshStandardMaterial;
     cover: MeshStandardMaterial;
+    /** 뒷표지 — cover 맵 복제본 */
+    backCover?: MeshStandardMaterial;
+    topBottom: Material;
     floatShadow: Material;
+    wallShadow: Material;
   },
 ): BookParts {
   const root = new Group();
   root.userData.index = -1;
-  const { depth, coverOverhang, cornerRadius, cornerSegments } = theme.book;
+  const { depth } = theme.book;
   const T = book.thickness;
   const H = book.height;
-  const r = Math.min(cornerRadius, T * 0.22, depth * 0.04, H * 0.02);
-  const seg = Math.max(2, cornerSegments);
-
-  // 내부 속지 블록 — 옆면(±X)이 셸에 완전히 가리도록 더 깊게 인셋
-  const body = new Mesh(
-    new RoundedBoxGeometry(
-      Math.max(0.03, T - coverOverhang * 3.2),
-      H - coverOverhang * 2.6,
-      depth - coverOverhang * 2.4,
-      seg,
-      Math.max(0.002, r * 0.45),
-    ),
-    mats.pages,
+  const boardT = Math.min(0.014, T * 0.08);
+  const overhang = Math.min(0.006, theme.book.coverOverhang);
+  const bulge = Math.min(T * 0.22, 0.018);
+  // 화면에서 양장처럼 읽히게 — 높이의 ~7.5% (레퍼런스 소프트 코너)
+  const faceR = Math.max(
+    theme.book.cornerRadius,
+    Math.min(0.11, H * 0.075, depth * 0.12),
   );
-  body.castShadow = false;
-  body.receiveShadow = false;
-  body.visible = false; // 옆에서 안 보이게 — 단면 스트립만 사용
-  root.add(body);
+  const coreT = Math.max(T - boardT * 2, T * 0.78);
+  const coreD = depth - overhang * 0.35;
 
-  const shell = new Mesh(
-    new RoundedBoxGeometry(T, H, depth, seg, r),
+  const body = new Mesh(
+    createCoverBoardGeo(coreT, H * 0.978, coreD, faceR * 0.7),
     mats.cloth,
   );
-  shell.castShadow = true;
-  shell.receiveShadow = true;
-  root.add(shell);
+  body.position.z = -overhang * 0.1;
+  body.castShadow = true;
+  body.receiveShadow = true;
+  root.add(body);
 
-  // ±X 옆면: 천색보다 어두운 판으로 완전 덮기 (옆에서 속지/흰색 0)
-  const sideH = H * 1.001;
-  const sideD = depth * 1.001;
-  const sideL = new Mesh(new PlaneGeometry(sideD, sideH), mats.side);
-  sideL.rotation.y = -Math.PI / 2;
-  sideL.position.set(-T / 2 - 0.0005, 0, 0);
-  sideL.castShadow = false;
-  sideL.receiveShadow = false;
-  root.add(sideL);
-
-  const sideR = new Mesh(new PlaneGeometry(sideD, sideH), mats.side);
-  sideR.rotation.y = Math.PI / 2;
-  sideR.position.set(T / 2 + 0.0005, 0, 0);
-  sideR.castShadow = false;
-  sideR.receiveShadow = false;
-  root.add(sideR);
-
-  // 속지 단면: 위·아래에만. 앞(책배)·옆에는 두지 않음 — 옆면 흰 줄 원인 제거
-  const pageT = Math.max(0.004, T * 0.7);
-  const pageD = Math.max(0.004, depth * 0.55);
-  const pageTop = new Mesh(
-    new BoxGeometry(pageT, 0.0035, pageD),
-    mats.pages,
-  );
-  pageTop.position.set(0, H / 2 - 0.002, 0);
-  pageTop.castShadow = false;
-  root.add(pageTop);
-
-  const pageBottom = new Mesh(
-    new BoxGeometry(pageT, 0.0035, pageD),
-    mats.pages,
-  );
-  pageBottom.position.set(0, -H / 2 + 0.002, 0);
-  pageBottom.castShadow = false;
-  root.add(pageBottom);
-
-  // 자리만 유지 (비활성) — 옆·앞에서 속지 노출 금지
-  const pageFore = new Mesh(
-    new BoxGeometry(pageT, H * 0.7, 0.003),
-    mats.pages,
-  );
-  pageFore.position.set(0, 0, -depth / 2 + coverOverhang * 0.4);
-  pageFore.visible = false;
-  pageFore.castShadow = false;
-  root.add(pageFore);
-
-  // 책등 라벨
-  const spine = new Mesh(
-    new PlaneGeometry(T * 0.88, H * 0.9),
-    mats.spine,
-  );
-  spine.position.set(0, 0, depth / 2 + 0.00035);
-  spine.castShadow = false;
-  spine.receiveShadow = false;
-  root.add(spine);
-
-  // 앞표지 라벨
+  // 앞표지 — Plane으로 UV 0..1 고정 (Extrude 캡 UV가 박 글씨를 못 비추던 문제)
   const cover = new Mesh(
-    new PlaneGeometry(depth * 0.9, H * 0.9),
+    new PlaneGeometry(depth, H * 0.995),
     mats.cover,
   );
   cover.rotation.y = Math.PI / 2;
-  cover.position.set(T / 2 + 0.00035, 0, 0);
-  cover.castShadow = false;
-  cover.receiveShadow = false;
+  cover.position.set(T / 2 + 0.001, 0, 0);
+  cover.castShadow = true;
+  cover.receiveShadow = true;
   root.add(cover);
 
-  // 공중 그림자 — 벽과 평행(XY), 책 아래·오른쪽 뒤로 크게 번짐 (Stripe)
+  // 뒷표지(-X) — 기울이면 이름 보임
+  const sideL = new Mesh(
+    new PlaneGeometry(depth, H * 0.995),
+    mats.backCover ?? mats.cover,
+  );
+  sideL.rotation.y = -Math.PI / 2;
+  sideL.position.set(-T / 2 - 0.001, 0, 0);
+  sideL.castShadow = true;
+  sideL.receiveShadow = true;
+  root.add(sideL);
+
+  // 스파인 폭 = 두께 — 레이아웃 틈을 잠식하지 않게
+  const spine = new Mesh(
+    createCurvedSpineGeometry(T, H * 0.988, depth, bulge),
+    mats.spine,
+  );
+  spine.castShadow = true;
+  spine.receiveShadow = true;
+  const spineMat = mats.spine as MeshStandardMaterial;
+  if ("side" in spineMat) spineMat.side = DoubleSide;
+  root.add(spine);
+
+  const sideR = new Mesh(
+    createCoverBoardGeo(coreT * 0.94, H * 0.94, 0.004, faceR * 0.45),
+    mats.side,
+  );
+  sideR.position.set(0, 0, -depth / 2 + 0.002);
+  sideR.castShadow = false;
+  sideR.receiveShadow = true;
+  root.add(sideR);
+
+  const pageTop = new Mesh(
+    new PlaneGeometry(coreT * 0.96, coreD * 0.96),
+    mats.topBottom,
+  );
+  pageTop.rotation.x = -Math.PI / 2;
+  pageTop.position.set(0, H / 2 - 0.0015, -overhang * 0.06);
+  pageTop.castShadow = false;
+  pageTop.receiveShadow = true;
+  root.add(pageTop);
+
+  const pageBottom = new Mesh(
+    new PlaneGeometry(coreT * 0.96, coreD * 0.96),
+    mats.topBottom,
+  );
+  pageBottom.rotation.x = Math.PI / 2;
+  pageBottom.position.set(0, -H / 2 + 0.0015, -overhang * 0.06);
+  pageBottom.castShadow = false;
+  pageBottom.receiveShadow = true;
+  root.add(pageBottom);
+
+  const pageFore = new Mesh(new PlaneGeometry(0.01, 0.01), mats.pages);
+  pageFore.visible = false;
+  root.add(pageFore);
+
+  /* Stripe: 벽면 접촉 그림자 — 카메라 향, 책 아래로 ~책높이 20% */
   const floatShadow = new Mesh(new PlaneGeometry(1, 1), mats.floatShadow);
-  floatShadow.position.set(T * 0.55, -H * 0.58, -depth * 0.35 - 0.65);
-  floatShadow.scale.set(Math.max(T * 7.5, depth * 1.4), H * 0.95, 1);
+  floatShadow.rotation.set(0, 0, 0);
+  floatShadow.position.set(
+    0,
+    -H * 0.5 - H * 0.1,
+    -depth * 0.5 - 0.04,
+  );
+  floatShadow.scale.set(
+    Math.max(T * 3.2, 0.14),
+    Math.max(H * 0.22, 0.12),
+    1,
+  );
   floatShadow.castShadow = false;
   floatShadow.receiveShadow = false;
-  floatShadow.renderOrder = -2;
+  floatShadow.renderOrder = 3;
   root.add(floatShadow);
+
+  const wallShadow = new Mesh(new PlaneGeometry(1, 1), mats.wallShadow);
+  wallShadow.position.set(0.02, -H * 0.01, -depth * 0.5 - 0.1);
+  wallShadow.scale.set(Math.max(T * 1.65, 0.08), H * 1.0, 1);
+  wallShadow.castShadow = false;
+  wallShadow.receiveShadow = false;
+  wallShadow.renderOrder = -3;
+  root.add(wallShadow);
 
   return {
     root,
@@ -163,5 +266,6 @@ export function makeBookParts(
     pageBottom,
     pageFore,
     floatShadow,
+    wallShadow,
   };
 }

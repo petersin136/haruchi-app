@@ -98,9 +98,24 @@ export default function ContinuousKrvReader({
    * 서랍·검색·URL 점프 때만 chapter 에 맞춤.
    */
   const [spreadBase, setSpreadBase] = useState(chapter);
+  const [jumpEpoch, setJumpEpoch] = useState(0);
   const lastEmittedRef = useRef(chapter);
   /** 검색·URL·서랍 등 외부 점프 후 해당 장 앵커로 맞출 목표. null 이면 정렬 불필요 */
   const pendingAlignRef = useRef<number | null>(chapter);
+  /**
+   * 부모가 따라올 위치. 스크롤로 장이 바뀌면 emit 이 먼저 적어서
+   * 부모의 setState 가 다시 점프로 보이지 않게 한다.
+   * 서랍·검색은 여기가 따라오기 전까지 점프로 보고, 목표 장만 붙인다.
+   */
+  const acknowledgedRef = useRef(chapter);
+  const acknowledgedBookRef = useRef(bookId);
+  const acknowledgedNonceRef = useRef(alignNonce);
+  const acknowledgedLayerRef = useRef(textLayer);
+  const nonceAtJumpRef = useRef(alignNonce);
+  /** 점프가 안정되기 전에는 다른 장을 현재 장으로 올리지 않음 */
+  const jumpLockRef = useRef<number | null>(null);
+  const compensateAboveUntilRef = useRef(0);
+  const settleJumpRef = useRef<(target: number) => void>(() => {});
   const prevLoRef = useRef(Math.max(1, chapter - 1));
   const suppressScrollEmitRef = useRef(false);
   const enteredAtRef = useRef<Map<number, number>>(new Map());
@@ -115,15 +130,50 @@ export default function ContinuousKrvReader({
   /** 창 재구성 직후 짧은 동결 — 4↔5 진동 방지 */
   const freezeUntilRef = useRef(0);
 
-  const lo = spreadOn ? spreadBase : Math.max(1, chapter - 1);
-  const hi = spreadOn ? spreadBase : Math.min(total, chapter + 1);
-
-  // 책 높이 캐시는 페인트 전에 비움. effect 이후까지 남으면 위쪽 spacer가 빈 칸이 됨
+  // 책·본문 레이어 높이 캐시는 페인트 전에 비움. effect 이후까지 남으면 위쪽 spacer가 빈 칸이 됨
   const heightsBookRef = useRef(bookId);
-  if (heightsBookRef.current !== bookId) {
+  const heightsLayerRef = useRef(textLayer);
+  if (
+    heightsBookRef.current !== bookId ||
+    heightsLayerRef.current !== textLayer
+  ) {
     heightsBookRef.current = bookId;
+    heightsLayerRef.current = textLayer;
     heightsRef.current = new Map();
   }
+
+  // 서랍·검색·책 변경. 이전 장을 위에 붙여 두면 그 높이가 늦게 커지면서
+  // 고른 장이 아래로 밀리고, 스크롤 감지가 옆 장으로 현재 장을 바꿔 버린다.
+  const externalJump =
+    !spreadOn &&
+    (bookId !== acknowledgedBookRef.current ||
+      chapter !== acknowledgedRef.current ||
+      textLayer !== acknowledgedLayerRef.current ||
+      (alignNonce > 0 && alignNonce !== acknowledgedNonceRef.current));
+  if (externalJump) {
+    const n = Math.max(1, Math.min(total, chapter));
+    pendingAlignRef.current = n;
+    lastEmittedRef.current = n;
+    jumpLockRef.current = n;
+    nonceAtJumpRef.current = alignNonce;
+    pendingEmitChRef.current = null;
+    if (emitTimerRef.current != null) {
+      window.clearTimeout(emitTimerRef.current);
+      emitTimerRef.current = null;
+    }
+    suppressScrollEmitRef.current = true;
+    freezeUntilRef.current = Math.max(
+      freezeUntilRef.current,
+      Date.now() + 1800,
+    );
+  }
+
+  const lo = spreadOn
+    ? spreadBase
+    : externalJump
+      ? Math.max(1, Math.min(total, chapter))
+      : Math.max(1, chapter - 1);
+  const hi = spreadOn ? spreadBase : Math.min(total, chapter + 1);
   const mounted = useMemo(() => {
     const list: number[] = [];
     for (let c = lo; c <= hi; c++) list.push(c);
@@ -155,9 +205,6 @@ export default function ContinuousKrvReader({
     endVisibleRef.current = new Map();
     for (const t of endTimerRef.current.values()) window.clearTimeout(t);
     endTimerRef.current = new Map();
-    lastEmittedRef.current = chapter;
-    pendingAlignRef.current = chapter;
-    prevLoRef.current = Math.max(1, chapter - 1);
     setHeightTick((n) => n + 1);
     // chapter intentionally only initial for this book/layer switch
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -192,13 +239,18 @@ export default function ContinuousKrvReader({
         if (Math.abs(prev - h) < 2) continue;
         heightsRef.current.set(ch, h);
         changed = true;
-        // 현재 장보다 위쪽 장이 늦게 커지면 스크롤 보정 (119 정렬 후 118 로드 등)
-        if (
-          h > prev + 40 &&
-          ch < active &&
-          el.getBoundingClientRect().bottom <= topAnchorPx() + 40
-        ) {
-          growAbove += h - prev;
+        // 점프 직후엔 위쪽 장이 화면을 뚫고 커져도 고른 장이 밀리지 않게 전부 보정.
+        // 평소엔 이미 화면 위로 올라간 장만 — 읽는 중인 장을 끌어올리지 않음.
+        const holding =
+          jumpLockRef.current != null ||
+          Date.now() < compensateAboveUntilRef.current;
+        if (ch < active && h > prev + (holding ? 8 : 40)) {
+          const rect = el.getBoundingClientRect();
+          const anchor = topAnchorPx();
+          const ok = holding
+            ? rect.top < anchor + 8
+            : rect.bottom <= anchor + 40;
+          if (ok) growAbove += h - prev;
         }
       }
       if (growAbove > 0) {
@@ -239,8 +291,15 @@ export default function ContinuousKrvReader({
         const cached = heightsRef.current.get(c) ?? 0;
         const measured = el ? Math.round(el.offsetHeight) : 0;
         const h = measured > 80 ? measured : cached;
-        // spacer 에 이미 포함돼 있던 장(cached>0)은 높이 치환만 — 보정 금지
+        // spacer 에 이미 포함돼 있던 장(cached>0)은 높이 치환만 — 보정 금지.
+        // 점프 잠금 중에 실측이 캐시보다 크면 그 차이만 더한다.
         if (cached <= 0 && h > 0) added += h;
+        else if (
+          jumpLockRef.current != null &&
+          measured > cached + 8
+        ) {
+          added += measured - cached;
+        }
         if (measured > 80) heightsRef.current.set(c, measured);
         else if (cached <= 0 && h > 0) heightsRef.current.set(c, h);
       }
@@ -299,6 +358,7 @@ export default function ContinuousKrvReader({
         if (next === lastEmittedRef.current) return;
         measureMounted();
         lastEmittedRef.current = next;
+        acknowledgedRef.current = next;
         freezeUntilRef.current = Date.now() + 550;
         onActiveRef.current(next);
       }, 100);
@@ -318,11 +378,8 @@ export default function ContinuousKrvReader({
         emitTimerRef.current = null;
       }
       suppressScrollEmitRef.current = true;
-      freezeUntilRef.current = Date.now() + 1200;
+      freezeUntilRef.current = Date.now() + 1800;
       if (spreadOn) setSpreadBase(n);
-      window.setTimeout(() => {
-        suppressScrollEmitRef.current = false;
-      }, 700);
     },
     [total, spreadOn],
   );
@@ -334,10 +391,11 @@ export default function ContinuousKrvReader({
     lockSpreadJump(chapter);
   }, [bookId, chapter, lockSpreadJump]);
 
-  // 책 바뀌면 양면 흐름 시작점도 맞춤
+  // 책 바뀌면 양면 흐름 시작점도 맞춤.
+  // lastEmitted 를 여기서 덮으면 장 번호가 같은 책 이동(창세기 7 → 여호수아 7)이
+  // 정렬을 건너뛴다. 세로 점프는 렌더의 externalJump 가 맡는다.
   useEffect(() => {
     setSpreadBase(chapter);
-    lastEmittedRef.current = chapter;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bookId]);
 
@@ -363,6 +421,31 @@ export default function ContinuousKrvReader({
     }
   }, [spreadOn, chapter]);
 
+  settleJumpRef.current = (target: number) => {
+    const first =
+      acknowledgedRef.current !== target ||
+      acknowledgedBookRef.current !== bookId ||
+      acknowledgedNonceRef.current !== nonceAtJumpRef.current ||
+      acknowledgedLayerRef.current !== textLayer;
+    acknowledgedRef.current = target;
+    acknowledgedBookRef.current = bookId;
+    acknowledgedNonceRef.current = nonceAtJumpRef.current;
+    acknowledgedLayerRef.current = textLayer;
+    pendingAlignRef.current = null;
+    if (!first) return;
+    compensateAboveUntilRef.current = Date.now() + 1800;
+    jumpLockRef.current = target;
+    freezeUntilRef.current = Date.now() + 1800;
+    suppressScrollEmitRef.current = true;
+    window.setTimeout(() => {
+      if (jumpLockRef.current === target) jumpLockRef.current = null;
+      if (acknowledgedRef.current === target) {
+        suppressScrollEmitRef.current = false;
+      }
+    }, 1600);
+    setJumpEpoch((n) => n + 1);
+  };
+
   const alignToChapter = useCallback((target: number) => {
     const root = wrapRef.current;
     if (!root) return false;
@@ -376,10 +459,8 @@ export default function ContinuousKrvReader({
       pendingAlignRef.current = null;
       pendingEmitChRef.current = null;
       suppressScrollEmitRef.current = true;
-      freezeUntilRef.current = Date.now() + 1200;
-      window.setTimeout(() => {
-        suppressScrollEmitRef.current = false;
-      }, 700);
+      freezeUntilRef.current = Date.now() + 1800;
+      settleJumpRef.current(target);
       return true;
     }
     // 본문·큰 장 번호가 그려진 뒤에만 정렬 (로딩 플레이스홀더면 재시도)
@@ -391,17 +472,27 @@ export default function ContinuousKrvReader({
       host?.querySelector<HTMLElement>(".study-drop") ??
       host?.querySelector<HTMLElement>("[data-chapter-anchor]");
     const body = host?.querySelector<HTMLElement>(".study-body");
-    if (!host || !anchor || !body) return false;
-    if (host.offsetHeight < 80) return false;
+    if (!host || !anchor || !body || host.offsetHeight < 80) {
+      const sr = scrollRootOf(root);
+      suppressScrollEmitRef.current = true;
+      if (host) {
+        const y =
+          getScrollTop(sr) + host.getBoundingClientRect().top - topAnchorPx();
+        setScrollTop(sr, Math.max(0, y));
+      } else if (acknowledgedBookRef.current !== bookId) {
+        setScrollTop(sr, 0);
+      }
+      return false;
+    }
     const sr = scrollRootOf(root);
     const topPx = topAnchorPx();
     const y =
       getScrollTop(sr) + anchor.getBoundingClientRect().top - topPx;
     suppressScrollEmitRef.current = true;
-    freezeUntilRef.current = Date.now() + 900;
+    freezeUntilRef.current = Date.now() + 1800;
     setScrollTop(sr, Math.max(0, y));
     lastEmittedRef.current = target;
-    pendingAlignRef.current = null;
+    settleJumpRef.current(target);
     // 인접 장 높이 확정 후 한두 번 더 보정
     const refine = () => {
       const a =
@@ -418,13 +509,10 @@ export default function ContinuousKrvReader({
     };
     requestAnimationFrame(() => {
       refine();
-      window.setTimeout(() => {
-        refine();
-        suppressScrollEmitRef.current = false;
-      }, 400);
+      window.setTimeout(refine, 400);
     });
     return true;
-  }, [spreadOn]);
+  }, [spreadOn, bookId]);
 
   // pending 정렬 — 장 본문이 준비될 때까지 재시도
   useLayoutEffect(() => {
@@ -438,15 +526,17 @@ export default function ContinuousKrvReader({
         window.clearInterval(id);
         return;
       }
-      if (alignToChapter(target) || tries > 40) {
+      if (alignToChapter(target) || tries > 60) {
         window.clearInterval(id);
-        if (tries > 40) pendingAlignRef.current = null;
+        if (tries > 60 && pendingAlignRef.current === target) {
+          settleJumpRef.current(target);
+        }
       }
     }, 50);
     return () => window.clearInterval(id);
     // heightTick 제외 — spacer 미세 갱신으로 정렬이 재시작되지 않게
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [alignToChapter, bookId, chapter, alignNonce, spreadOn, mounted.join(",")]);
+  }, [alignToChapter, bookId, chapter, alignNonce, spreadOn, jumpEpoch, mounted.join(",")]);
 
   // flashVerse — 현재 장 안에서만
   useEffect(() => {
@@ -474,6 +564,7 @@ export default function ContinuousKrvReader({
     if (!wrap) return;
 
     const readActive = () => {
+      if (jumpLockRef.current != null) return;
       if (suppressScrollEmitRef.current) return;
       if (pendingAlignRef.current != null) return;
       if (Date.now() < freezeUntilRef.current) return;

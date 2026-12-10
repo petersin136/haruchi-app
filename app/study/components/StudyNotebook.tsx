@@ -91,7 +91,9 @@ import {
   STUDY_SPREAD_COMMIT_VEL,
   STUDY_SPREAD_OUTER,
   STUDY_SPREAD_PAD_OUTER,
+  STUDY_SPREAD_PAGER_MARGIN,
   STUDY_SPREAD_PGNUM_H,
+  STUDY_SPREAD_TOP_INSET,
   calcSpreadGeometry,
   spreadEdgePx,
   subscribeStudySpread,
@@ -219,8 +221,8 @@ const NOTE_MIN_RATIO = 0.4;
 const NOTE_MIN_ROOM = 56;
 /** 입력·펼친 카드 손글씨(기존) */
 const NOTE_FONT_MAX = 22;
-/** 행간 메모. 손글씨라 같은 px도 본문보다 작아 보여 34px로 고정 */
-const NOTE_INLINE_MAX = 34;
+/** 행간 메모. 34px의 75% */
+const NOTE_INLINE_MAX = 25.5;
 /** 이보다 좁은 틈에는 글씨 대신 점만 */
 const NOTE_GAP_MIN = 12;
 /** 입력 카드 대략 높이(패딩·테두리 포함) */
@@ -1590,7 +1592,7 @@ function StudyNotebook({
       const t = (e?.target as HTMLElement | null) ?? null;
       if (
         t?.closest?.(
-          ".study-toolbar, .study-sel-handle, .study-ws-root, .study-ws-tab, .study-spread-edge, .study-spread-pager, .study-mark-note-input",
+          ".study-toolbar, .study-sel-handle, .study-ws-root, .study-ws-tab, .study-loc-tab, .study-spread-edge, .study-spread-pager, .study-mark-note-input",
         )
       ) {
         return;
@@ -2410,7 +2412,7 @@ function StudyNotebook({
       down = null;
       if (moved >= MOVE_CANCEL_PX || !quick) return;
       const t = e.target as HTMLElement | null;
-      if (t?.closest?.(".study-toolbar, .study-sel-handle, .study-ws-root, .study-ws-tab"))
+      if (t?.closest?.(".study-toolbar, .study-sel-handle, .study-ws-root, .study-ws-tab, .study-loc-tab"))
         return;
       const cur = selRef.current;
       const tog = stemToggleRef.current;
@@ -2767,10 +2769,20 @@ function StudyNotebook({
     ) as HTMLElement | null;
     // 상단 「n / n쪽」 줄은 없음. 바를 숨겨도(opacity) 높이는 유지되므로 여기서 다시 키우지 않음
     const barH = 0;
+    // getBoundingClientRect 는 margin 제외 → CSS margin(6+10)을 더해 실제 점유 높이 맞춤
+    let pagerMargin = STUDY_SPREAD_PAGER_MARGIN;
+    if (pgEl) {
+      const pcs = getComputedStyle(pgEl);
+      const mt = Number.parseFloat(pcs.marginTop) || 0;
+      const mb = Number.parseFloat(pcs.marginBottom) || 0;
+      pagerMargin = mt + mb;
+    }
     const pgnumH =
-      pgEl?.getBoundingClientRect().height || STUDY_SPREAD_PGNUM_H;
-    // spread 높이 = visualViewport − 보이는 상단 − 쪽번호줄
-    const contentTop = Math.max(topChrome, vvTop) + barH;
+      (pgEl?.getBoundingClientRect().height || STUDY_SPREAD_PGNUM_H) +
+      pagerMargin;
+    // spread 높이 = visualViewport − 상단 여백 − 쪽번호줄(마진 포함)
+    const contentTop =
+      Math.max(topChrome, vvTop) + barH + STUDY_SPREAD_TOP_INSET;
     const contentBottom = vvTop + vvH - pgnumH;
     const spreadH = Math.max(120, Math.floor(contentBottom - contentTop));
     const spreadW = Math.max(200, Math.floor(vvW - outer * 2));
@@ -3999,12 +4011,11 @@ function StudyNotebook({
         box && box.height > 40
           ? box.top + box.height / 2
           : window.innerHeight / 2;
-      // 책 여백이 아니라 뷰포트 맨 왼쪽
+      // 책 여백이 아니라 뷰포트 맨 왼쪽 / 오른쪽
+      const tabTop = `${Math.round(midY - knobH / 2)}px`;
       document.documentElement.style.setProperty("--ws-tab-left", "0px");
-      document.documentElement.style.setProperty(
-        "--ws-tab-top",
-        `${Math.round(midY - knobH / 2)}px`,
-      );
+      document.documentElement.style.setProperty("--ws-tab-top", tabTop);
+      document.documentElement.style.setProperty("--loc-tab-top", tabTop);
     };
     place();
     const raf = requestAnimationFrame(() => place());
@@ -5758,6 +5769,35 @@ function StudyNotebook({
               }}
             >
               <span className="study-ws-ribbon-grip" aria-hidden />
+            </button>,
+            document.body,
+          )
+        : null}
+
+      {!embedded && typeof document !== "undefined"
+        ? createPortal(
+            <button
+              type="button"
+              className="study-loc-tab study-loc-ribbon"
+              data-no-drawer-swipe=""
+              aria-label="책·장 선택 열기"
+              onPointerDown={(e) => {
+                e.stopPropagation();
+              }}
+              onPointerUp={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                const ds = document.documentElement.dataset;
+                if (
+                  ds.studySelecting === "1" ||
+                  ds.studyWsOpen === "1" ||
+                  ds.studyNoteOpen === "1"
+                )
+                  return;
+                openStudyLoc();
+              }}
+            >
+              <span className="study-loc-ribbon-grip" aria-hidden />
             </button>,
             document.body,
           )

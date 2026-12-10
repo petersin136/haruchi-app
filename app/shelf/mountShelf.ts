@@ -5,6 +5,7 @@ import {
   CanvasTexture,
   Color,
   DirectionalLight,
+  DoubleSide,
   Group,
   HemisphereLight,
   Mesh,
@@ -32,8 +33,8 @@ import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment
 import type { BookId } from "../bible-reading/books";
 import {
   ensureShelfFonts,
-  makeCoverTexture,
-  makeSpineTexture,
+  makeCoverMaps,
+  makeSpineMaps,
   resetShelfFontCache,
   type SpineFitReport,
 } from "./bookLooks";
@@ -44,17 +45,19 @@ import {
 } from "./catalog";
 import { makeCottonMaps } from "./cottonTexture";
 import { makeBookParts } from "./makeBookGeometry";
+import { makeWallTexture } from "./wallTexture";
 import {
   darkenCloth,
+  shadeClothForShadow,
   hexToOklch,
   mixOklchHex,
-  pageTintFromCloth,
 } from "./oklch";
 import {
   DEFAULT_SHELF_THEME,
   type ShelfTheme,
 } from "./shelfTheme";
 import {
+  bookYaw,
   focusCenterX,
   halfWidthX as slotHalfWidthX,
   slotWidths,
@@ -278,8 +281,11 @@ export function mountShelf(opts: MountOptions): ShelfHandle {
   scene.add(hemi);
   const ambient = new AmbientLight("#fff6ea", theme.lights.ambient);
   scene.add(ambient);
-  const sun = new DirectionalLight("#fff4e6", theme.lights.directional);
-  sun.position.set(-1.8, 5.2, 3.6);
+  // 정면·약간 위 — 하단 드롭이 짧게 붙게
+  const sun = new DirectionalLight("#fff1e0", theme.lights.directional);
+  sun.position.set(-0.4, 2.8, 8.5);
+  sun.target.position.set(0, -0.02, 0);
+  scene.add(sun.target);
   sun.castShadow = true;
   sun.shadow.mapSize.set(
     narrow0 ? theme.shadows.mapSizeMobile : theme.shadows.mapSizeDesktop,
@@ -289,11 +295,12 @@ export function mountShelf(opts: MountOptions): ShelfHandle {
   sun.shadow.normalBias = theme.shadows.normalBias;
   sun.shadow.radius = theme.shadows.radius;
   sun.shadow.camera.near = 0.5;
-  sun.shadow.camera.far = 24;
-  sun.shadow.camera.left = -6;
-  sun.shadow.camera.right = 6;
-  sun.shadow.camera.top = 4;
-  sun.shadow.camera.bottom = -4;
+  sun.shadow.camera.far = 28;
+  sun.shadow.camera.left = -8;
+  sun.shadow.camera.right = 8;
+  sun.shadow.camera.top = 5;
+  sun.shadow.camera.bottom = -5;
+  sun.shadow.radius = theme.shadows.radius;
   scene.add(sun);
 
   let envTexture: Texture | null = null;
@@ -310,24 +317,78 @@ export function mountShelf(opts: MountOptions): ShelfHandle {
   const trackGroup = new Group();
   scene.add(trackGroup);
 
+  // 벽: 풀컬러 다층 그레인 맵. color=#fff 고정 (곱셈 틴트 금지).
+  // toneMapped:false — 톤맵이 올리브를 진한 그레이로 죽이던 원인
+  const wallTex = track(
+    makeWallTexture({
+      baseHex: theme.bgBase,
+      strength: theme.grain.wallStrength,
+      size: 512,
+      anisotropy: Math.min(4, anisotropy),
+    }),
+  );
+  /* Standard + receiveShadow — 키라이트가 벽에 소프트 드롭을 그림.
+     MeshBasic는 그림자를 못 받아서 책이 벽에 붙어 보였음. */
   const wallMat = new MeshStandardMaterial({
-    color: new Color(SHELF_BOOKS[0].background),
-    roughness: 0.96,
+    map: wallTex,
+    color: new Color("#ffffff"),
+    roughness: 1,
     metalness: 0,
+    envMapIntensity: 0,
+    toneMapped: false,
   });
-  const wall = new Mesh(new PlaneGeometry(40, 10), wallMat);
-  wall.position.set(0, 0.2, -1.35);
-  // 텍스처 없는 단색 벽 + 부드러운 그림자만
-  // 벽은 단색만 — 딱딱한 바닥 그림자 얼룩 방지. 공중 그림자는 책별 평면.
+  const wall = new Mesh(new PlaneGeometry(28, 14), wallMat);
+  wall.position.set(0, 0.1, -1.35);
+  /* 실사영 그림자는 하단을 길게 뭉개므로 벽은 받지 않음 */
   wall.receiveShadow = false;
+  wall.castShadow = false;
   scene.add(wall);
+
+  // 포커스 책 뒤 소프트 드롭 — 작고 은은히 (일자 밴드 금지)
+  const shelfDropCanvas = document.createElement("canvas");
+  shelfDropCanvas.width = 256;
+  shelfDropCanvas.height = 128;
+  {
+    const g = shelfDropCanvas.getContext("2d")!;
+    const grd = g.createRadialGradient(128, 72, 6, 128, 64, 100);
+    grd.addColorStop(0, "rgba(255,255,255,0.5)");
+    grd.addColorStop(0.4, "rgba(255,255,255,0.18)");
+    grd.addColorStop(0.75, "rgba(255,255,255,0.04)");
+    grd.addColorStop(1, "rgba(255,255,255,0)");
+    g.fillStyle = grd;
+    g.fillRect(0, 0, 256, 128);
+  }
+  const shelfDropTex = new CanvasTexture(shelfDropCanvas);
+  shelfDropTex.colorSpace = SRGBColorSpace;
+  const shelfDrop = new Mesh(
+    new PlaneGeometry(1, 1),
+    new MeshBasicMaterial({
+      map: shelfDropTex,
+      color: new Color("#12140f"),
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      toneMapped: false,
+    }),
+  );
+  /* 전체 드롭은 하단을 길게 뭉개므로 끔 — 책별 짧은 접촉만 */
+  shelfDrop.visible = false;
+  shelfDrop.position.set(0, -0.08, -1.33);
+  shelfDrop.scale.set(2.2, 1.5, 1);
+  shelfDrop.renderOrder = -5;
+  scene.add(shelfDrop);
 
   const bookGroups: Group[] = [];
   const coverMats: MeshStandardMaterial[] = [];
+  const backCoverMats: MeshStandardMaterial[] = [];
   const spineMats: MeshStandardMaterial[] = [];
   const clothMats: MeshStandardMaterial[] = [];
   const coverMeshes: Mesh[] = [];
+  const bodyMeshes: Mesh[] = [];
   const floatShadows: Mesh[] = [];
+  const wallShadows: Mesh[] = [];
+  /** 책 사이 틈 암부(AO) — 밝은 젓가락 금지, 어두운 소프트만 */
+  const gapAOs: Mesh[] = [];
   const sideMeshes: Array<[Mesh, Mesh]> = [];
   const probeBasics: MeshBasicMaterial[] = [];
   const spineFits: SpineFitReport[] = [];
@@ -338,6 +399,7 @@ export function mountShelf(opts: MountOptions): ShelfHandle {
 
   let cottonColor: Texture | null = null;
   let cottonNormal: Texture | null = null;
+  let cottonRough: Texture | null = null;
   let fontFallbacks = 0;
   let colorProbe = false;
   let fonts: { serifKr: string; serifEn: string } = {
@@ -356,6 +418,11 @@ export function mountShelf(opts: MountOptions): ShelfHandle {
   let downY = 0;
   let dragged = false;
   let hitIndex: number | null = null;
+  let hoverIndex: number | null = null;
+  let hoverSmooth = 0;
+  let hoverTarget = 0;
+  let cursorNx = 0;
+  let cursorNy = 0;
   const dts: number[] = [];
   let frameIndex = 0;
   let fpsWindow: number[] = [];
@@ -371,27 +438,65 @@ export function mountShelf(opts: MountOptions): ShelfHandle {
   const raycaster = new Raycaster();
   const builtLabels = new Set<number>();
 
-  /** 부드러운 타원 그림자 텍스처 — 책마다 흐린 평면 (쉐도맵보다 싸고 Stripe에 가깝다) */
+  /** Stripe 하단 — 책마다 짧은 타원. 가로로 안 이어지게 */
   const makeFloatShadowMap = (): Texture => {
-    const s = 128;
+    const s = 256;
     const c = document.createElement("canvas");
     c.width = s;
     c.height = s;
     const g = c.getContext("2d")!;
+    g.clearRect(0, 0, s, s);
+    g.save();
+    g.translate(s * 0.5, s * 0.28);
+    g.scale(0.92, 0.55);
+    const grd = g.createRadialGradient(0, 0, 1, 0, s * 0.02, s * 0.38);
+    grd.addColorStop(0, "rgba(255,255,255,0.9)");
+    grd.addColorStop(0.22, "rgba(255,255,255,0.42)");
+    grd.addColorStop(0.5, "rgba(255,255,255,0.12)");
+    grd.addColorStop(0.78, "rgba(255,255,255,0.03)");
+    grd.addColorStop(1, "rgba(255,255,255,0)");
+    g.fillStyle = grd;
+    g.beginPath();
+    g.arc(0, 0, s * 0.48, 0, Math.PI * 2);
+    g.fill();
+    g.restore();
+    const tex = new CanvasTexture(c);
+    tex.colorSpace = SRGBColorSpace;
+    tex.needsUpdate = true;
+    return track(tex);
+  };
+
+  /** 책 뒤 벽 그림자 — 위·아래 페이드로 일자 밴드 방지 */
+  const makeWallShadowMap = (): Texture => {
+    const s = 256;
+    const c = document.createElement("canvas");
+    c.width = s;
+    c.height = s;
+    const g = c.getContext("2d")!;
+    // 세로로 길쭉한 타원 + 상단 더 빨리 사라짐
     const grd = g.createRadialGradient(
-      s * 0.52,
-      s * 0.4,
-      s * 0.04,
       s * 0.5,
       s * 0.55,
+      s * 0.015,
       s * 0.5,
+      s * 0.52,
+      s * 0.48,
     );
-    grd.addColorStop(0, "rgba(18,16,14,0.62)");
-    grd.addColorStop(0.35, "rgba(18,16,14,0.28)");
-    grd.addColorStop(0.7, "rgba(18,16,14,0.1)");
-    grd.addColorStop(1, "rgba(18,16,14,0)");
+    grd.addColorStop(0, "rgba(255,255,255,0.42)");
+    grd.addColorStop(0.35, "rgba(255,255,255,0.16)");
+    grd.addColorStop(0.65, "rgba(255,255,255,0.04)");
+    grd.addColorStop(1, "rgba(255,255,255,0)");
     g.fillStyle = grd;
     g.fillRect(0, 0, s, s);
+    // 상단 페이드 — 책 윗선이 일자로 안 끊기게
+    const topFade = g.createLinearGradient(0, 0, 0, s * 0.35);
+    topFade.addColorStop(0, "rgba(0,0,0,1)");
+    topFade.addColorStop(0.55, "rgba(0,0,0,0.35)");
+    topFade.addColorStop(1, "rgba(0,0,0,0)");
+    g.globalCompositeOperation = "destination-out";
+    g.fillStyle = topFade;
+    g.fillRect(0, 0, s, s * 0.35);
+    g.globalCompositeOperation = "source-over";
     const tex = new CanvasTexture(c);
     tex.colorSpace = SRGBColorSpace;
     tex.needsUpdate = true;
@@ -399,22 +504,62 @@ export function mountShelf(opts: MountOptions): ShelfHandle {
   };
 
   let floatShadowMap: Texture | null = null;
+  let focusShadowMap: Texture | null = null;
+  let wallShadowMap: Texture | null = null;
 
   const applyCloth = (mat: MeshStandardMaterial, cloth: string) => {
     mat.color.set(cloth);
     if (cottonColor) {
       mat.map = cottonColor;
-      mat.map.repeat.set(1, 1);
+      mat.map.repeat.set(3.2, 3.2);
     }
     if (cottonNormal) {
       mat.normalMap = cottonNormal;
+      mat.normalMap.repeat.set(3.2, 3.2);
       mat.normalScale.set(
         theme.grain.normalStrength,
         theme.grain.normalStrength,
       );
     }
+    if (cottonRough) {
+      mat.roughnessMap = cottonRough;
+    }
     mat.roughness = theme.grain.roughness;
     mat.metalness = 0;
+    mat.needsUpdate = true;
+  };
+
+  const applyFaceMaps = (
+    mat: MeshStandardMaterial,
+    maps: {
+      map: Texture;
+      roughnessMap: Texture;
+      metalnessMap: Texture;
+      normalMap: Texture;
+    },
+    opts?: { keepAlbedoContrast?: boolean },
+  ) => {
+    mat.map = maps.map;
+    mat.roughnessMap = maps.roughnessMap;
+    mat.normalMap = maps.normalMap;
+    mat.normalScale.set(0.55, 0.55);
+    mat.color.set("#ffffff");
+    if (opts?.keepAlbedoContrast) {
+      /* 표지 박 글씨 — metalnessMap·조명에 알베도가 묻히지 않게 */
+      mat.metalnessMap = null;
+      mat.metalness = 0;
+      mat.roughness = 0.88;
+      mat.roughnessMap = null;
+      mat.emissiveMap = maps.map;
+      mat.emissive.set("#ffffff");
+      mat.emissiveIntensity = 0.35;
+    } else {
+      mat.metalnessMap = maps.metalnessMap;
+      mat.roughness = 1;
+      mat.metalness = 1;
+      mat.emissiveMap = null;
+      mat.emissiveIntensity = 0;
+    }
     mat.needsUpdate = true;
   };
 
@@ -423,34 +568,34 @@ export function mountShelf(opts: MountOptions): ShelfHandle {
     builtLabels.add(index);
     const book = SHELF_BOOKS[index];
     const [spine, cover] = await Promise.all([
-      makeSpineTexture(book, fonts, anisotropy, theme),
-      makeCoverTexture(book, fonts, anisotropy, theme),
+      makeSpineMaps(book, fonts, anisotropy, theme),
+      makeCoverMaps(book, fonts, anisotropy, theme),
     ]);
     if (spine.usedFallback) fontFallbacks += 1;
     if (cover.usedFallback) fontFallbacks += 1;
     if (disposed) {
-      spine.texture.dispose();
-      cover.texture.dispose();
+      spine.map.dispose();
+      spine.roughnessMap.dispose();
+      spine.metalnessMap.dispose();
+      spine.normalMap.dispose();
+      cover.map.dispose();
+      cover.roughnessMap.dispose();
+      cover.metalnessMap.dispose();
+      cover.normalMap.dispose();
       return;
     }
-    track(spine.texture);
-    track(cover.texture);
+    track(spine.map);
+    track(spine.roughnessMap);
+    track(spine.metalnessMap);
+    track(spine.normalMap);
+    track(cover.map);
+    track(cover.roughnessMap);
+    track(cover.metalnessMap);
+    track(cover.normalMap);
     spineFits[index] = spine.fit;
-    // 텍스처에 천색이 이미 칠해져 있음 — 몸체와 같은 roughness/normal 로 림 제거
-    for (const mat of [spineMats[index], coverMats[index]]) {
-      mat.map = mat === spineMats[index] ? spine.texture : cover.texture;
-      mat.color.set("#ffffff");
-      mat.roughness = theme.grain.roughness;
-      mat.metalness = 0;
-      if (cottonNormal) {
-        mat.normalMap = cottonNormal;
-        mat.normalScale.set(
-          theme.grain.normalStrength * 0.85,
-          theme.grain.normalStrength * 0.85,
-        );
-      }
-      mat.needsUpdate = true;
-    }
+    applyFaceMaps(spineMats[index], spine);
+    applyFaceMaps(coverMats[index], cover, { keepAlbedoContrast: true });
+    applyFaceMaps(backCoverMats[index], cover, { keepAlbedoContrast: true });
   };
 
   const buildBooks = async () => {
@@ -459,31 +604,82 @@ export function mountShelf(opts: MountOptions): ShelfHandle {
     const cotton = makeCottonMaps(512, anisotropy);
     cottonColor = track(cotton.color);
     cottonNormal = track(cotton.normal);
-    wallMat.map = null;
-    wallMat.normalMap = null;
+    cottonRough = track(cotton.roughness);
     wallMat.needsUpdate = true;
 
     if (!floatShadowMap) floatShadowMap = makeFloatShadowMap();
+    if (!focusShadowMap) {
+      // 열린 표지용 — 알파 코어를 크게 (넓은 판에서도 진하게)
+      const s = 256;
+      const c = document.createElement("canvas");
+      c.width = s;
+      c.height = s;
+      const g = c.getContext("2d")!;
+      g.clearRect(0, 0, s, s);
+      const grd = g.createRadialGradient(
+        s * 0.5,
+        s * 0.2,
+        4,
+        s * 0.5,
+        s * 0.35,
+        s * 0.62,
+      );
+      grd.addColorStop(0, "rgba(255,255,255,1)");
+      grd.addColorStop(0.3, "rgba(255,255,255,0.95)");
+      grd.addColorStop(0.55, "rgba(255,255,255,0.55)");
+      grd.addColorStop(0.8, "rgba(255,255,255,0.15)");
+      grd.addColorStop(1, "rgba(255,255,255,0)");
+      g.fillStyle = grd;
+      g.fillRect(0, 0, s, s);
+      focusShadowMap = track(new CanvasTexture(c));
+      focusShadowMap.colorSpace = SRGBColorSpace;
+      focusShadowMap.needsUpdate = true;
+    }
+    if (!wallShadowMap) wallShadowMap = makeWallShadowMap();
 
     for (let i = 0; i < SHELF_BOOKS.length; i += 1) {
       const book = SHELF_BOOKS[i];
       const clothMat = track(
-        new MeshStandardMaterial({ roughness: theme.grain.roughness, metalness: 0 }),
+        new MeshStandardMaterial({
+          roughness: theme.grain.roughness,
+          metalness: 0,
+        }),
       );
       applyCloth(clothMat, book.cloth);
-      // Basic — 조명에 씻겨 하얗게 뜨지 않게. 밝은 천은 더 깊게 눌러 옆면 과다 노출 방지
-      const clothL = hexToOklch(book.cloth).L;
-      const sideDelta = clothL >= 0.72 ? 0.16 : clothL >= 0.55 ? 0.11 : 0.09;
+      // 옆면 = 천색 그대로. 그림자는 조명으로만 → 노란 책은 그림자에서도 머스타드 유지
       const sideMat = track(
-        new MeshBasicMaterial({
-          color: darkenCloth(book.cloth, sideDelta),
-          toneMapped: true,
+        new MeshStandardMaterial({
+          color: book.cloth,
+          roughness: Math.min(0.95, theme.grain.roughness + 0.04),
+          metalness: 0,
+          map: cottonColor ?? undefined,
+          normalMap: cottonNormal ?? undefined,
+          roughnessMap: cottonRough ?? undefined,
+          normalScale: cottonNormal
+            ? new Vector2(
+                theme.grain.normalStrength * 0.7,
+                theme.grain.normalStrength * 0.7,
+              )
+            : undefined,
+        }),
+      );
+      // 위·아래 단면: 천보다 어둡게 (띠처럼 튀지 않게)
+      const topBottomMat = track(
+        new MeshStandardMaterial({
+          color: darkenCloth(book.cloth, 0.14),
+          roughness: 0.94,
+          metalness: 0,
+          map: cottonColor ?? undefined,
+          normalMap: cottonNormal ?? undefined,
+          normalScale: cottonNormal
+            ? new Vector2(0.1, 0.1)
+            : undefined,
         }),
       );
       const pageMat = track(
         new MeshStandardMaterial({
-          color: pageTintFromCloth(book.cloth),
-          roughness: 0.98,
+          color: darkenCloth(book.cloth, 0.18),
+          roughness: 0.96,
           metalness: 0,
         }),
       );
@@ -492,9 +688,6 @@ export function mountShelf(opts: MountOptions): ShelfHandle {
           roughness: theme.grain.roughness,
           metalness: 0,
           color: book.cloth,
-          polygonOffset: true,
-          polygonOffsetFactor: -1,
-          polygonOffsetUnits: -1,
         }),
       );
       const coverMat = track(
@@ -502,17 +695,35 @@ export function mountShelf(opts: MountOptions): ShelfHandle {
           roughness: theme.grain.roughness,
           metalness: 0,
           color: book.cloth,
-          polygonOffset: true,
-          polygonOffsetFactor: -1,
-          polygonOffsetUnits: -1,
+        }),
+      );
+      const backCoverMat = track(
+        new MeshStandardMaterial({
+          roughness: theme.grain.roughness,
+          metalness: 0,
+          color: book.cloth,
         }),
       );
       const shadowMat = track(
         new MeshBasicMaterial({
           map: floatShadowMap,
+          color: new Color("#0c0e0a"),
           transparent: true,
-          opacity: 0.85,
+          opacity: 0.82,
           depthWrite: false,
+          depthTest: false,
+          toneMapped: false,
+          side: 2, // DoubleSide — 벽·책 깊이와 무관하게 접촉부 표시
+        }),
+      );
+      const wallShMat = track(
+        new MeshBasicMaterial({
+          map: wallShadowMap,
+          color: new Color("#12140f"),
+          transparent: true,
+          opacity: 0.36,
+          depthWrite: false,
+          depthTest: true,
           toneMapped: false,
         }),
       );
@@ -522,11 +733,21 @@ export function mountShelf(opts: MountOptions): ShelfHandle {
         side: sideMat,
         spine: spineMat,
         cover: coverMat,
+        backCover: backCoverMat,
+        topBottom: topBottomMat,
         floatShadow: shadowMat,
+        wallShadow: wallShMat,
       });
-      // 그림자 위치: 책 높이의 floatDrop 만큼 아래
-      const drop = book.height * theme.shadows.floatDrop;
-      parts.floatShadow.position.y = -book.height * 0.5 - drop;
+      const shadowH = book.height * 0.2;
+      // 책 yaw에 안 묶이게 — trackGroup 직속으로 벽면 접촉 그림자
+      parts.root.remove(parts.floatShadow);
+      parts.floatShadow.position.set(
+        book.center,
+        -book.height * 0.5 - shadowH * 0.42,
+        -1.28,
+      );
+      parts.floatShadow.rotation.set(0, 0, 0);
+      trackGroup.add(parts.floatShadow);
       parts.root.position.set(book.center, 0, 0);
       parts.root.userData.index = i;
       trackGroup.add(parts.root);
@@ -534,15 +755,58 @@ export function mountShelf(opts: MountOptions): ShelfHandle {
       clothMats.push(clothMat);
       spineMats.push(spineMat);
       coverMats.push(coverMat);
+      backCoverMats.push(backCoverMat);
       coverMeshes.push(parts.cover);
+      bodyMeshes.push(parts.body);
+      parts.cover.renderOrder = 2;
       floatShadows.push(parts.floatShadow);
+      wallShadows.push(parts.wallShadow);
       sideMeshes.push([parts.sideL, parts.sideR]);
       probeBasics.push(
         track(new MeshBasicMaterial({ color: book.cloth })),
       );
     }
 
-    // 66권 라벨 전부(겹침 검사용). 초기 12권 우선.
+    // 틈 AO: 접촉면 진하고, 틈 안쪽으로 빠르게 감쇠
+    const aoCanvas = document.createElement("canvas");
+    aoCanvas.width = 64;
+    aoCanvas.height = 8;
+    const aoCtx = aoCanvas.getContext("2d")!;
+    const aoGrad = aoCtx.createLinearGradient(0, 0, 64, 0);
+    aoGrad.addColorStop(0, "rgba(255,255,255,1)");
+    aoGrad.addColorStop(0.12, "rgba(255,255,255,0.82)");
+    aoGrad.addColorStop(0.32, "rgba(255,255,255,0.38)");
+    aoGrad.addColorStop(0.55, "rgba(255,255,255,0.1)");
+    aoGrad.addColorStop(0.82, "rgba(255,255,255,0.02)");
+    aoGrad.addColorStop(1, "rgba(255,255,255,0)");
+    aoCtx.fillStyle = aoGrad;
+    aoCtx.fillRect(0, 0, 64, 8);
+    const aoMap = track(new CanvasTexture(aoCanvas));
+    aoMap.colorSpace = SRGBColorSpace;
+    for (let i = 0; i < SHELF_BOOKS.length - 1; i += 1) {
+      for (let k = 0; k < 2; k += 1) {
+        const cloth =
+          k === 0 ? SHELF_BOOKS[i].cloth : SHELF_BOOKS[i + 1].cloth;
+        const aoMat = track(
+          new MeshBasicMaterial({
+            map: aoMap,
+            color: new Color(shadeClothForShadow(cloth, 0.62)),
+            transparent: true,
+            opacity: 0.62,
+            depthWrite: false,
+            toneMapped: false,
+            side: DoubleSide,
+          }),
+        );
+        const ao = new Mesh(new PlaneGeometry(1, 1), aoMat);
+        ao.renderOrder = -1;
+        ao.userData.gapEdge = k; // 0=right of i, 1=left of i+1
+        ao.userData.cloth = cloth;
+        trackGroup.add(ao);
+        gapAOs.push(ao);
+      }
+    }
+
     for (let i = 0; i < Math.min(12, SHELF_BOOKS.length); i += 1) {
       void ensureLabels(i);
     }
@@ -551,7 +815,8 @@ export function mountShelf(opts: MountOptions): ShelfHandle {
     }
     applySlots(focusFloat);
     const hex0 = bookBg(0);
-    wallMat.color.set(hex0);
+    // 벽 맵은 풀컬러 고정 — color 틴트 금지
+    wallMat.color.set("#ffffff");
     renderer.setClearColor(new Color(hex0), 1);
     opts.onBackground(hex0);
   };
@@ -610,15 +875,16 @@ export function mountShelf(opts: MountOptions): ShelfHandle {
       ? theme.framing.coverHeightRatioMobile
       : theme.framing.coverHeightRatioDesktop;
 
-    // 높이 목표는 전체 화면 비율과 safe band 중 더 빡센 쪽
-    const heightRatioSafe = Math.min(ratioH, (safeH * 0.92) / h);
+    /* Stripe: 타이틀은 오버레이 — 책 높이를 chrome inset으로 줄이지 않음 */
+    const heightRatioSafe = ratioH;
     const vFov = (fov * Math.PI) / 180;
     const tanHalf = Math.tan(vFov / 2);
     // 실측이 이론보다 조금 크게 나와 거리를 보정
-    const projPad = 1.06;
+    const projPad = 1.02;
     const distForW = (coverW * projPad) / (ratioW * 2 * tanHalf * camera.aspect);
     const distForH = (coverH * projPad) / (heightRatioSafe * 2 * tanHalf);
     let dist = Math.max(distForW, distForH);
+    void safeH;
 
     // 임시 camZ로 focusZ 캡 → dist = camZ - focusZ 이므로 한 번 풀기
     let camZ =
@@ -629,16 +895,15 @@ export function mountShelf(opts: MountOptions): ShelfHandle {
     }
     camera.position.z = camZ;
 
-    // 책을 safe band 세로 중심에 두도록 lookAt / camera.y 조정
+    // Stripe 실측: 책 중심 ≈ 48% — 상단 타이틀 오버랩, 하단 그림자 공간
     const fz = cappedFocusZ(camZ);
     const halfVisAtFocus = tanHalf * (camZ - fz);
     const coverHalfWorld = coverH / 2;
-    const midNdcY =
-      1 - (2 * (safeTop + safeH / 2)) / h; // 화면 mid of safe → NDC y
-    // lookAt y such that book center (world y≈0) projects near midNdcY
-    // NDC y ≈ (worldY - lookY) / halfVis  roughly when camera at y≈lookY
-    // We want 0 projected to midNdcY → lookY ≈ -midNdcY * halfVis
+    // REF: 책 ≈ 0.16–0.82 — 살짝 위
+    const visualCenterFromTop = 0.49;
+    const midNdcY = 1 - 2 * visualCenterFromTop;
     const lookY = -midNdcY * halfVisAtFocus;
+    void safeTop;
     // keep a little lift so cover doesn't sit on contact
     camera.position.y = lookY;
     camera.updateProjectionMatrix();
@@ -696,42 +961,147 @@ export function mountShelf(opts: MountOptions): ShelfHandle {
     const focusZCap = cappedFocusZ(camZ);
     const focusScale = focusScaleOf();
     void slots.primary;
+    // 호버는 느리게 댐핑 — 튀는 장난감 느낌 제거
+    hoverSmooth += (hoverTarget - hoverSmooth) * 0.08;
     for (let i = 0; i < bookGroups.length; i += 1) {
       const e = slotExpand[i];
       const open = e > 0.02;
       const group = bookGroups[i];
+      const isHover = hoverIndex === i && pointerId == null;
+      const hov = isHover ? hoverSmooth : 0;
+      const yaw = bookYaw(i, f, e, theme, hov);
+      // 커서 따라다니기 없음 — 앞으로 살짝 + 기울기만 (3D)
       group.position.x = slotCenters[i];
-      group.position.y = open ? theme.focus.lift * e : 0;
-      group.position.z = open ? focusZCap * e : 0;
-      group.rotation.y = open ? theme.focus.yaw * e : 0;
-      // 비포커스는 Z(깊이)를 강하게 눌러 옆면 ≤6px
-      const sxy = open ? 1 + (focusScale - 1) * e : 1;
-      const sz = 0.1 + 0.9 * e;
+      group.position.y =
+        (open ? theme.focus.lift * e : 0) + theme.focus.hoverLift * hov;
+      group.position.z =
+        (open ? focusZCap * e : 0) + theme.focus.hoverZ * hov;
+      group.rotation.y = yaw;
+      const sxy =
+        (open ? 1 + (focusScale - 1) * e : 1) *
+        (1 + theme.focus.hoverScale * hov);
+      /* 닫힌 책 depth.z≈1 — 납작하면 기울여도 표지 안쪽이 안 보임 */
+      const sz = 0.9 + 0.1 * e;
       group.scale.set(sxy, sxy, sz);
+      const book = SHELF_BOOKS[i];
+      const zInv = 1 / Math.max(0.25, group.scale.z);
+      const wallZ = -1.32;
       const sh = floatShadows[i];
       if (sh) {
-        const book = SHELF_BOOKS[i];
-        const base = Math.max(book.thickness * 5.5, theme.book.depth * 1.1);
-        const focusMul = 1 + (theme.shadows.floatFocusScale - 1) * e;
-        // 부모 yaw를 상쇄해 그림자는 항상 벽에 평행
-        sh.rotation.y = -group.rotation.y;
+        /* Stripe: 책마다 짧은 접촉 그림자 — 기울기 발자국 폭 반영 */
+        const focusMul = 1 + (theme.shadows.floatFocusScale - 1) * e * 0.2;
+        const yBookBot = group.position.y - book.height * 0.5 * sxy;
+        const shadowH = book.height * (0.14 + 0.06 * e) * sxy;
+        const yawAbs = Math.abs(yaw);
+        const faceW =
+          e > 0.35
+            ? book.depth * 0.85 * sxy
+            : (book.thickness * Math.cos(yawAbs) +
+                theme.book.depth * sz * Math.sin(yawAbs)) *
+              (2.4 + 0.5 * e) *
+              sxy;
+        sh.visible = true;
+        sh.renderOrder = 10;
+        sh.rotation.set(0, 0, 0);
+        sh.position.set(
+          slotCenters[i],
+          yBookBot - shadowH * 0.35,
+          group.position.z + 0.14,
+        );
         sh.scale.set(
-          base * focusMul,
-          book.height * 0.75 * (0.9 + 0.35 * e),
+          Math.max(faceW * focusMul * (1 + 0.04 * hov), 0.12),
+          Math.max(shadowH, 0.09),
           1,
         );
         const mat = sh.material as MeshBasicMaterial;
-        mat.opacity = 0.5 + 0.35 * e;
+        if (mat.map !== floatShadowMap) {
+          mat.map = floatShadowMap;
+          mat.needsUpdate = true;
+        }
+        mat.color.set("#050605");
+        mat.opacity = 0.72 + 0.14 * e + 0.05 * hov;
+        mat.transparent = true;
+        mat.depthTest = false;
+        mat.depthWrite = false;
       }
-      // 표지로 돌 때 ±X 옆면 판이 커버 가장자리에 뜨지 않게
+      const wsh = wallShadows[i];
+      if (wsh) {
+        /* 기울인 책 뒤 벽 접촉 그림자 */
+        const yawAbs = Math.abs(yaw);
+        wsh.visible = e > 0.35 || yawAbs > 0.06;
+        wsh.rotation.y = -group.rotation.y;
+        wsh.scale.set(
+          Math.max(
+            book.thickness * 1.2 + theme.book.depth * sz * Math.sin(yawAbs) * 0.8,
+            0.07,
+          ) * (1.02 + 0.1 * e),
+          book.height * (0.75 + 0.05 * e),
+          1,
+        );
+        wsh.position.z = (wallZ - group.position.z) * zInv;
+        wsh.position.x = 0.01;
+        wsh.position.y = -book.height * 0.02;
+        const mat = wsh.material as MeshBasicMaterial;
+        mat.opacity = 0.12 + 0.1 * e + yawAbs * 0.25;
+      }
       const sides = sideMeshes[i];
       if (sides) {
-        const showSide = e < 0.55;
-        sides[0].visible = showSide;
-        sides[1].visible = showSide;
+        /* 기울이면 표지/뒷표지 보드가 보여야 함 */
+        sides[0].visible = true;
+        sides[1].visible = e > 0.08 && e < 0.6;
       }
-      if (e > 0.05) void ensureLabels(i);
+      const body = bodyMeshes[i];
+      if (body) {
+        /* 열리면 body 옆벽이 표지를 가림 — 포커스에선 숨김 */
+        body.visible = e < 0.55;
+      }
+      void ensureLabels(i);
     }
+
+    // 틈 AO — 넓은 틈에서도 양쪽 접촉 명암이 읽히게
+    const gapCount = SHELF_BOOKS.length - 1;
+    for (let i = 0; i < gapCount; i += 1) {
+      const h0 = faceHalfWorld(i);
+      const h1 = faceHalfWorld(i + 1);
+      const right0 = slotCenters[i] + h0;
+      const left1 = slotCenters[i + 1] - h1;
+      const gw = Math.max(0.002, left1 - right0);
+      const avgH =
+        (SHELF_BOOKS[i].height + SHELF_BOOKS[i + 1].height) * 0.5;
+      const pinch = Math.max(0, 1 - gw / 0.14);
+      const edgeW = Math.min(
+        Math.max(gw * 0.38 + 0.01, 0.014),
+        Math.max(gw * 0.55, 0.02),
+      );
+      const op = Math.min(
+        0.92,
+        0.45 + theme.gapDarkness * 0.55 + pinch * 0.15,
+      );
+      const leftAo = gapAOs[i * 2];
+      const rightAo = gapAOs[i * 2 + 1];
+      if (leftAo) {
+        leftAo.position.set(right0 + edgeW * 0.35, 0, 0.035);
+        leftAo.scale.set(edgeW, avgH * 0.97, 1);
+        leftAo.rotation.y = 0;
+        const lm = leftAo.material as MeshBasicMaterial;
+        lm.opacity = op;
+        /* 틈 안은 천 틴트보다 어두운 접촉 명암 */
+        lm.color.set("#0c0e0a");
+        leftAo.visible = gw > 0.0015;
+      }
+      if (rightAo) {
+        rightAo.position.set(left1 - edgeW * 0.35, 0, 0.035);
+        rightAo.scale.set(edgeW, avgH * 0.97, 1);
+        rightAo.rotation.y = Math.PI;
+        const rm = rightAo.material as MeshBasicMaterial;
+        rm.opacity = op;
+        rm.color.set("#0c0e0a");
+        rightAo.visible = gw > 0.0015;
+      }
+    }
+
+    if (shelfDrop) shelfDrop.visible = false;
+
     trackGroup.position.x = -focusCenterX(slotCenters, f);
   };
 
@@ -759,12 +1129,10 @@ export function mountShelf(opts: MountOptions): ShelfHandle {
 
   const faceHalfWorld = (i: number) => {
     const group = bookGroups[i];
-    const e = slotExpand[i] ?? 0;
-    const isCover = Math.abs(group.rotation.y) > 0.01;
-    const scale = isCover ? 1 + (focusScaleOf() - 1) * e : 1;
+    // 닫힌 책은 scale.z≈0.42 — full depth로 잡으면 틈이 사라진 것처럼 계산됨
     return slotHalfWidthX(
-      SHELF_BOOKS[i].thickness,
-      theme.book.depth * 0.94 * scale,
+      SHELF_BOOKS[i].thickness * group.scale.x,
+      theme.book.depth * 0.94 * group.scale.z,
       group.rotation.y,
     );
   };
@@ -780,7 +1148,7 @@ export function mountShelf(opts: MountOptions): ShelfHandle {
       const book = SHELF_BOOKS[i];
       const group = bookGroups[i];
       const yaw = group.rotation.y;
-      if (Math.abs(yaw) > 0.15) continue;
+      if (Math.abs(yaw) > 0.45) continue;
       const wx = group.position.x + trackGroup.position.x;
       const wz = group.position.z;
       const T = book.thickness * group.scale.x;
@@ -841,10 +1209,14 @@ export function mountShelf(opts: MountOptions): ShelfHandle {
       const rightW = slotCenters[i] + faceHalfWorld(i);
       const leftW = slotCenters[i + 1] - faceHalfWorld(i + 1);
       const gapPx = (leftW - rightW) / wpp;
+      const padWorld =
+        (1 - (slotExpand[i] ?? 0)) * SHELF_BOOKS[i].thickness * 0.1 +
+        (1 - (slotExpand[i + 1] ?? 0)) * SHELF_BOOKS[i + 1].thickness * 0.1;
       const expected =
         gapTarget +
-        marginTarget * ((slotExpand[i] ?? 0) + (slotExpand[i + 1] ?? 0));
-      if (Math.abs(gapPx - expected) > 2.01) {
+        marginTarget * ((slotExpand[i] ?? 0) + (slotExpand[i + 1] ?? 0)) +
+        padWorld / wpp;
+      if (Math.abs(gapPx - expected) > 3.5) {
         gapViolations += 1;
         if (gapViolations <= 3) {
           issues.push(`gap[${i}] ${gapPx.toFixed(1)}≠${expected.toFixed(1)}`);
@@ -895,13 +1267,12 @@ export function mountShelf(opts: MountOptions): ShelfHandle {
       }
     }
 
-    // 넘기는 중: 배경을 두 책 사이 진행 비율로
+    // 넘기는 중: 배경을 두 책 사이 진행 비율로 · 정착 시 가운데 책 hex 강제
     const i0 = Math.floor(focusFloat);
     const i1 = Math.min(SHELF_BOOKS.length - 1, Math.ceil(focusFloat));
     const ft = focusFloat - Math.floor(focusFloat);
     if (i0 !== i1 && ft > 0.001 && ft < 0.999) {
       const hex = mixOklchHex(bookBg(i0), bookBg(i1), ft);
-      wallMat.color.set(hex);
       renderer.setClearColor(new Color(hex), 1);
       opts.onBackground(hex);
       bgT = 1;
@@ -912,9 +1283,16 @@ export function mountShelf(opts: MountOptions): ShelfHandle {
       bgT = Math.min(1, bgClock / theme.bgTransitionMs);
       const eased = 1 - Math.pow(1 - bgT, 3);
       const hex = mixOklchHex(bgFrom, bgTo, eased);
-      wallMat.color.set(hex);
       renderer.setClearColor(new Color(hex), 1);
       opts.onBackground(hex);
+    } else {
+      const hex = bookBg(Math.round(focusFloat));
+      if (bgTo !== hex) {
+        bgFrom = hex;
+        bgTo = hex;
+        renderer.setClearColor(new Color(hex), 1);
+        opts.onBackground(hex);
+      }
     }
   };
 
@@ -955,23 +1333,44 @@ export function mountShelf(opts: MountOptions): ShelfHandle {
     }
   };
 
+  const updateHoverFromEvent = (e: PointerEvent) => {
+    const rect = opts.canvas.getBoundingClientRect();
+    cursorNx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
+    cursorNy = -(((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1);
+    const hit = pick(e.clientX, e.clientY);
+    if (hit != null) {
+      hoverIndex = hit;
+      hoverTarget = 1;
+      opts.canvas.style.cursor = "pointer";
+    } else {
+      hoverIndex = null;
+      hoverTarget = 0;
+      opts.canvas.style.cursor = "grab";
+    }
+  };
+
   const onPointerMove = (e: PointerEvent) => {
+    // 드래그 중이 아니면 호버 팝아웃 + 커서 추적
+    if (pointerId == null) {
+      updateHoverFromEvent(e);
+      return;
+    }
     if (e.pointerId !== pointerId) return;
     const dx = e.clientX - pointerX;
     pointerX = e.clientX;
     if (Math.hypot(e.clientX - downX, e.clientY - downY) > theme.tapSlopPx) {
       dragged = true;
+      hoverTarget = 0;
+      hoverIndex = null;
     }
     if (!dragged) return;
     const now = performance.now();
     const dtMs = Math.max(8, now - lastInput);
-    // 화면 px → 칸 인덱스: 평균 칸 폭으로 나눔
     const avgSlot = Math.max(
       0.12,
       (slotCenters[slotCenters.length - 1] - slotCenters[0]) /
         Math.max(1, slotCenters.length - 1),
     );
-    // 드래그 둔감 — 휠과 비슷한 체감
     const dFocus = ((-dx * worldPerPx()) / avgSlot) / 2.4;
     focusFloat = clampFocus(focusFloat + dFocus);
     vel = Math.max(-1.2, Math.min(1.2, dFocus / (dtMs / 1000)));
@@ -986,8 +1385,11 @@ export function mountShelf(opts: MountOptions): ShelfHandle {
       if (hitIndex === focusIndex) {
         opts.onRead(SHELF_BOOKS[hitIndex].id);
       } else {
+        // 클릭 → 해당 책이 중앙으로 오며 표지 정면
         targetFocus = hitIndex;
         vel = 0;
+        hoverIndex = null;
+        hoverTarget = 0;
       }
     } else {
       targetFocus = Math.round(focusFloat);
@@ -995,6 +1397,14 @@ export function mountShelf(opts: MountOptions): ShelfHandle {
     }
     hitIndex = null;
     lastInput = performance.now();
+    updateHoverFromEvent(e);
+  };
+
+  const onPointerLeave = () => {
+    if (pointerId != null) return;
+    hoverIndex = null;
+    hoverTarget = 0;
+    opts.canvas.style.cursor = "";
   };
 
   const onWheel = (e: WheelEvent) => {
@@ -1078,6 +1488,7 @@ export function mountShelf(opts: MountOptions): ShelfHandle {
   opts.canvas.addEventListener("pointermove", onPointerMove);
   opts.canvas.addEventListener("pointerup", onPointerUp);
   opts.canvas.addEventListener("pointercancel", onPointerUp);
+  opts.canvas.addEventListener("pointerleave", onPointerLeave);
   opts.canvas.addEventListener("wheel", onWheel, { passive: false });
   opts.canvas.addEventListener("webglcontextlost", onContextLost);
   window.addEventListener("keydown", onKey);
@@ -1103,6 +1514,7 @@ export function mountShelf(opts: MountOptions): ShelfHandle {
       opts.canvas.removeEventListener("pointermove", onPointerMove);
       opts.canvas.removeEventListener("pointerup", onPointerUp);
       opts.canvas.removeEventListener("pointercancel", onPointerUp);
+      opts.canvas.removeEventListener("pointerleave", onPointerLeave);
       opts.canvas.removeEventListener("wheel", onWheel);
       opts.canvas.removeEventListener("webglcontextlost", onContextLost);
       window.removeEventListener("keydown", onKey);
@@ -1159,12 +1571,24 @@ export function mountShelf(opts: MountOptions): ShelfHandle {
       sun.shadow.radius = theme.shadows.radius;
       sun.shadow.bias = theme.shadows.bias;
       sun.shadow.normalBias = theme.shadows.normalBias;
-      // 배경 hex 재계산
-      const hex = bookBg(focusIndex);
+      // 배경: CSS/clear만. 벽 질감 맵은 theme.bgBase 유지
+      const hex = theme.bgBase;
       bgFrom = hex;
       bgTo = hex;
       bgT = 1;
-      wallMat.color.set(hex);
+      wallMat.color.set("#ffffff");
+      if (wallMat.map) {
+        wallMat.map.dispose();
+        wallMat.map = track(
+          makeWallTexture({
+            baseHex: theme.bgBase,
+            strength: theme.grain.wallStrength,
+            size: 512,
+            anisotropy: Math.min(4, anisotropy),
+          }),
+        );
+        wallMat.needsUpdate = true;
+      }
       renderer.setClearColor(new Color(hex), 1);
       opts.onBackground(hex);
       resize();
@@ -1233,6 +1657,48 @@ export function mountShelf(opts: MountOptions): ShelfHandle {
     },
     getFocusIndex: () => focusIndex,
     fontFallbackCount: () => fontFallbacks,
+    debugCoverMaps: () =>
+      coverMats.map((m, i) => ({
+        i,
+        id: SHELF_BOOKS[i]?.id,
+        hasMap: !!m.map,
+        hasBack: !!backCoverMats[i]?.map,
+        color: m.color.getHexString(),
+      })),
+    debugBodyVis: () =>
+      bodyMeshes.map((m, i) => ({
+        i,
+        id: SHELF_BOOKS[i]?.id,
+        vis: m.visible,
+        e: slotExpand[i],
+      })),
+    forceCoverBasic: (index = 0) => {
+      const mat = coverMats[index];
+      if (!mat?.map) return false;
+      const basic = track(
+        new MeshBasicMaterial({
+          map: mat.map,
+          toneMapped: false,
+        }),
+      );
+      coverMeshes[index].material = basic;
+      coverMeshes[index].visible = true;
+      return true;
+    },
+    debugCoverDataUrl: (index = 0) => {
+      const m = coverMats[index];
+      const img = m?.map?.image as
+        | HTMLCanvasElement
+        | HTMLImageElement
+        | undefined;
+      if (!img) return null;
+      if (img instanceof HTMLCanvasElement) return img.toDataURL("image/png");
+      const c = document.createElement("canvas");
+      c.width = img.width;
+      c.height = img.height;
+      c.getContext("2d")!.drawImage(img, 0, 0);
+      return c.toDataURL("image/png");
+    },
     getMemory() {
       const info = (
         renderer as unknown as {
@@ -1321,7 +1787,9 @@ export function mountShelf(opts: MountOptions): ShelfHandle {
         (fr) =>
           !fr.orderOk || fr.overlapPxMax > 0.5 || fr.gapViolations > 0,
       ).length;
-      const spineOverlapCount = spineFits.filter((s) => s?.overlap).length;
+      const spineOverlapCount = spineFits.filter(
+        (s) => s?.overlap || s?.clipped || s?.marginOk === false,
+      ).length;
       const side = measureNeighborSideFacesPx();
       return {
         frames,

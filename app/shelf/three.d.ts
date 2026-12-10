@@ -7,6 +7,12 @@ declare module "three" {
   export const PCFSoftShadowMap: number;
   export const SRGBColorSpace: string;
   export const RepeatWrapping: number;
+  export const ClampToEdgeWrapping: number;
+  export const LinearFilter: number;
+  export const NearestFilter: number;
+  export const LinearMipmapLinearFilter: number;
+  export const DoubleSide: number;
+  export const FrontSide: number;
 
   export class Color {
     constructor(color?: string | number);
@@ -27,6 +33,7 @@ declare module "three" {
     z: number;
     constructor(x?: number, y?: number, z?: number);
     set(x: number, y: number, z: number): this;
+    normalize(): this;
     project(camera: Camera): this;
   }
 
@@ -34,6 +41,7 @@ declare module "three" {
     x: number;
     y: number;
     z: number;
+    set(x: number, y: number, z: number): this;
   }
 
   export class Vector3Scale {
@@ -61,6 +69,7 @@ declare module "three" {
     visible: boolean;
     renderOrder: number;
     add(...objects: Object3D[]): this;
+    remove(...objects: Object3D[]): this;
     traverse(fn: (obj: Object3D) => void): void;
     updateMatrix(): void;
     updateWorldMatrix(updateParents: boolean, updateChildren: boolean): void;
@@ -113,14 +122,53 @@ declare module "three" {
     constructor(color?: string, intensity?: number);
   }
 
+  export class BufferAttribute {
+    constructor(array: ArrayLike<number>, itemSize: number);
+  }
   export class BufferGeometry {
     dispose(): void;
+    setAttribute(name: string, attribute: BufferAttribute): this;
+    setIndex(indices: number[] | BufferAttribute): this;
+    computeBoundingSphere(): void;
+    computeBoundingBox(): void;
+    computeVertexNormals(): void;
+    translate(x: number, y: number, z: number): this;
+    rotateX(angle: number): this;
+    rotateY(angle: number): this;
+    rotateZ(angle: number): this;
   }
   export class BoxGeometry extends BufferGeometry {
     constructor(width?: number, height?: number, depth?: number);
   }
   export class PlaneGeometry extends BufferGeometry {
     constructor(width?: number, height?: number);
+  }
+  export class Shape {
+    moveTo(x: number, y: number): this;
+    lineTo(x: number, y: number): this;
+    quadraticCurveTo(aCPx: number, aCPy: number, aX: number, aY: number): this;
+    absarc(
+      aX: number,
+      aY: number,
+      aRadius: number,
+      aStartAngle: number,
+      aEndAngle: number,
+      aClockwise?: boolean,
+    ): this;
+  }
+  export class ExtrudeGeometry extends BufferGeometry {
+    constructor(
+      shapes?: Shape | Shape[],
+      options?: {
+        depth?: number;
+        bevelEnabled?: boolean;
+        bevelThickness?: number;
+        bevelSize?: number;
+        bevelSegments?: number;
+        curveSegments?: number;
+        steps?: number;
+      },
+    );
   }
 
   export class Texture {
@@ -129,6 +177,9 @@ declare module "three" {
     needsUpdate: boolean;
     wrapS: number;
     wrapT: number;
+    minFilter: number;
+    magFilter: number;
+    generateMipmaps: boolean;
     repeat: { set(x: number, y: number): void };
     dispose(): void;
   }
@@ -152,10 +203,12 @@ declare module "three" {
     map: Texture | null;
     normalMap: Texture | null;
     roughnessMap: Texture | null;
+    metalnessMap: Texture | null;
     color: Color;
     roughness: number;
     metalness: number;
     normalScale: Vector2;
+    side: number;
     transparent?: boolean;
     opacity?: number;
     constructor(params?: Record<string, unknown>);
@@ -166,7 +219,7 @@ declare module "three" {
     transparent?: boolean;
     opacity: number;
     depthWrite?: boolean;
-    toneMapped?: boolean;
+    toneMapped: boolean;
     constructor(params?: Record<string, unknown>);
   }
   export class ShadowMaterial extends Material {

@@ -118,6 +118,7 @@ export function buildCatalog(theme: ShelfTheme = DEFAULT_SHELF_THEME): Built {
         theme.variantAmpH,
       );
       const thickness = thicknessOf(meta.totalChapters, theme);
+      // 높이 거의 통일 — 들쭉날쭉 금지 (갈래 높이만 유지)
       const book: ShelfBook = {
         id,
         name: meta.name,

@@ -1390,11 +1390,18 @@ export default function BibleReadingPage() {
         String(clamped),
       );
     }
-    // 개역한글 이어 읽기는 ContinuousKrvReader 가 해당 장 큰 번호로 맞춤
-    if (effectiveTranslation === "krv") {
+    // 이어읽기(개역·어린이·영어)는 리더가 그 장에 붙인다.
+    // 그 외만 맨 위로. smooth 는 리더 정렬과 겹쳐 다른 장으로 튄다.
+    const continuous =
+      viewMode !== "study" &&
+      (viewMode === "english" ||
+        viewMode === "kjv" ||
+        effectiveTranslation === "krv" ||
+        effectiveTranslation === "kids");
+    if (continuous) {
       setKrvAlignNonce((n) => n + 1);
     } else {
-      window.scrollTo({ top: 0, behavior: "smooth" });
+      window.scrollTo({ top: 0, behavior: "auto" });
     }
   };
   const moveChapterRef = useRef(moveChapter);
@@ -1539,29 +1546,47 @@ export default function BibleReadingPage() {
     [bookConfirmed, bookId, applyBookChangeShared],
   );
 
-  // 모바일 서랍: 책+장(+절). 1장으로 들렀다 다시 점프하지 않음(그 사이 빈 높이가 남음).
+  // 서랍: 고른 책의 장수로 자른다.
+  // onSelectChapter(moveChapter)는 지금 보고 있는 책 장수로 잘라서,
+  // 짧은 책에서 긴 책의 뒤 장을 고르면 1장·다른 장으로 떨어진다.
   const selectDrawerBookChapter = useCallback(
     (nextBook: BookId, chapter: number, verse?: number) => {
+      const meta = BOOKS[nextBook];
+      const clamped = Math.min(
+        meta.totalChapters,
+        Math.max(1, Math.round(chapter) || 1),
+      );
       if (nextBook !== bookId) {
         applyBookChangeShared(nextBook);
-        scrollMemoryByChapter.delete(scrollMemoryKey(nextBook, chapter));
-        pendingScrollRestoreRef.current = null;
-        try {
-          window.localStorage.setItem(currentChapterKey(nextBook), String(chapter));
-        } catch {
-          /* ignore */
-        }
       }
-      onSelectChapter(chapter);
+      scrollMemoryByChapter.delete(scrollMemoryKey(nextBook, clamped));
+      pendingScrollRestoreRef.current = null;
+      try {
+        window.localStorage.setItem(
+          currentChapterKey(nextBook),
+          String(clamped),
+        );
+      } catch {
+        /* ignore */
+      }
+      setChapterNumber(clamped);
+      const continuous =
+        viewMode !== "study" &&
+        (viewMode === "english" ||
+          viewMode === "kjv" ||
+          effectiveTranslation === "krv" ||
+          effectiveTranslation === "kids");
+      if (continuous) {
+        setKrvAlignNonce((n) => n + 1);
+      } else if (typeof window !== "undefined") {
+        window.scrollTo({ top: 0, behavior: "auto" });
+      }
       if (verse != null && verse >= 1) {
         setFlashVerse(verse);
-        if (effectiveTranslation === "krv") {
-          setKrvAlignNonce((n) => n + 1);
-        }
       }
       setDrawerOpen(false);
     },
-    [bookId, onSelectChapter, applyBookChangeShared, effectiveTranslation],
+    [bookId, applyBookChangeShared, effectiveTranslation, viewMode],
   );
 
   // 스크롤 저장 — 현재 (책, 장) 의 scrollY 를 RAF 디바운스로 메모리에 기록.
