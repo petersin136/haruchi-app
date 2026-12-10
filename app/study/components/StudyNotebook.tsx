@@ -5008,8 +5008,8 @@ function StudyNotebook({
       {!embedded ? (
         <>
           <div className="study-top">
-            <Link href="/bible-reading" className="study-top-back">
-              ← 읽기
+            <Link href="/shelf" className="study-top-back">
+              ← 서재
             </Link>
             <div className="study-top-row">
               <button

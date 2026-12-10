@@ -18,6 +18,7 @@ declare module "three" {
     constructor(color?: string | number);
     set(color: string | number | Color): this;
     multiplyScalar(s: number): this;
+    getHexString(): string;
   }
 
   export class Vector2 {
@@ -111,6 +112,8 @@ declare module "three" {
     bottom: number;
   }
   export class DirectionalLight extends Light {
+    /** 빛이 비추는 지점. three DirectionalLight.target 과 같음 */
+    target: Object3D;
     castShadow: boolean;
     shadow: {
       mapSize: { set(x: number, y: number): void };
@@ -172,6 +175,7 @@ declare module "three" {
   }
 
   export class Texture {
+    image: HTMLCanvasElement | HTMLImageElement | null;
     colorSpace: string;
     anisotropy: number;
     needsUpdate: boolean;
@@ -204,6 +208,9 @@ declare module "three" {
     normalMap: Texture | null;
     roughnessMap: Texture | null;
     metalnessMap: Texture | null;
+    emissiveMap: Texture | null;
+    emissive: Color;
+    emissiveIntensity: number;
     color: Color;
     roughness: number;
     metalness: number;
@@ -216,6 +223,7 @@ declare module "three" {
   export class MeshBasicMaterial extends Material {
     map: Texture | null;
     color: Color;
+    depthTest: boolean;
     transparent?: boolean;
     opacity: number;
     depthWrite?: boolean;

@@ -1892,6 +1892,9 @@ export default function BibleReadingPage() {
               영상으로 보기 · 준비 중
             </span>
           )}
+          <Link href="/shelf" className="brp-nav-text-link brp-nav-link">
+            서재
+          </Link>
           <Link href="/plan" className="brp-nav-text-link brp-nav-link">
             읽기표
           </Link>
@@ -1962,6 +1965,16 @@ export default function BibleReadingPage() {
             onClick={(e) => e.stopPropagation()}
           >
             {/* "성경 공부" 진입점은 모드 드롭다운으로 통합됨 — 모바일 메뉴에서도 제거. */}
+            <a
+              href="/shelf"
+              className="brp-mobile-menu-item"
+              onClick={() => setNavMenuOpen(false)}
+            >
+              <span className="brp-mobile-menu-icon" aria-hidden="true">
+                <span className="brp-mobile-menu-bullet" />
+              </span>
+              <span>서재</span>
+            </a>
             <a
               href="/settings"
               className="brp-mobile-menu-item"

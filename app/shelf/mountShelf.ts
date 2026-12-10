@@ -90,6 +90,21 @@ export type ShelfHandle = {
   getFocusIndex: () => number;
   fontFallbackCount: () => number;
   getMemory: () => { geometries: number; textures: number };
+  debugCoverMaps: () => Array<{
+    i: number;
+    id: BookId | undefined;
+    hasMap: boolean;
+    hasBack: boolean;
+    color: string;
+  }>;
+  debugBodyVis: () => Array<{
+    i: number;
+    id: BookId | undefined;
+    vis: boolean;
+    e: number;
+  }>;
+  forceCoverBasic: (index?: number) => boolean;
+  debugCoverDataUrl: (index?: number) => string | null;
   countVisibleBooks: () => number;
   setScrollProgress: (fromIndex: number, toIndex: number, t: number) => void;
   debugLayout: () => Array<{
@@ -211,6 +226,10 @@ function stubHandle(): ShelfHandle {
     getFocusIndex: () => 0,
     fontFallbackCount: () => 0,
     getMemory: () => ({ geometries: 0, textures: 0 }),
+    debugCoverMaps: () => [],
+    debugBodyVis: () => [],
+    forceCoverBasic: () => false,
+    debugCoverDataUrl: () => null,
     countVisibleBooks: () => 0,
     setScrollProgress() {},
     debugLayout: () => [],
@@ -995,7 +1014,7 @@ export function mountShelf(opts: MountOptions): ShelfHandle {
         const yawAbs = Math.abs(yaw);
         const faceW =
           e > 0.35
-            ? book.depth * 0.85 * sxy
+            ? theme.book.depth * 0.85 * sxy
             : (book.thickness * Math.cos(yawAbs) +
                 theme.book.depth * sz * Math.sin(yawAbs)) *
               (2.4 + 0.5 * e) *
