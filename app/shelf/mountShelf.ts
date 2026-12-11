@@ -39,7 +39,7 @@ import {
   type SpineFitReport,
 } from "./bookLooks";
 import {
-  backgroundForCloth,
+  backgroundForBook,
   SHELF_BOOKS,
   type ShelfBook,
 } from "./catalog";
@@ -836,8 +836,9 @@ export function mountShelf(opts: MountOptions): ShelfHandle {
     }
     applySlots(focusFloat);
     const hex0 = bookBg(0);
-    // 벽 맵은 풀컬러 고정 — color 틴트 금지
+    // 벽은 책 계열 파스텔로 다시 칠함
     wallMat.color.set("#ffffff");
+    paintWall(hex0);
     renderer.setClearColor(new Color(hex0), 1);
     opts.onBackground(hex0);
   };
@@ -853,8 +854,7 @@ export function mountShelf(opts: MountOptions): ShelfHandle {
   const clampFocus = (v: number) =>
     Math.max(0, Math.min(SHELF_BOOKS.length - 1, v));
 
-  const bookBg = (i: number) =>
-    backgroundForCloth(SHELF_BOOKS[i].cloth, theme);
+  const bookBg = (i: number) => backgroundForBook(SHELF_BOOKS[i], theme);
 
   /** 세로 폰 + 가로 폰(낮은 높이) — 데스크탑 Stripe 프레이밍과 분리 */
   const isNarrow = () => {
@@ -926,10 +926,11 @@ export function mountShelf(opts: MountOptions): ShelfHandle {
 
     const fz = cappedFocusZ(camZ);
     const halfVisAtFocus = tanHalf * (camZ - fz);
-    // 데스크탑: Stripe ≈ 0.49. 모바일: 크롬 사이 밴드 중앙에 책
+    // 데스크탑: Stripe ≈ 0.49 + ~1.5cm(57px) 아래로. 모바일: 크롬 사이 밴드 중앙
+    const bookDownPx = 57;
     const visualCenterFromTop = narrow
-      ? (safeTop + safeH * 0.5) / h
-      : 0.49;
+      ? (safeTop + safeH * 0.5 + bookDownPx) / h
+      : 0.49 + bookDownPx / h;
     const midNdcY = 1 - 2 * visualCenterFromTop;
     const lookY = -midNdcY * halfVisAtFocus;
     camera.position.y = lookY;
@@ -970,11 +971,32 @@ export function mountShelf(opts: MountOptions): ShelfHandle {
     return null;
   };
 
+  let wallBgHex = theme.bgBase;
+  const paintWall = (hex: string) => {
+    if (hex === wallBgHex) return;
+    wallBgHex = hex;
+    try {
+      wallMat.map?.dispose();
+    } catch {
+      /* ignore */
+    }
+    wallMat.map = track(
+      makeWallTexture({
+        baseHex: hex,
+        strength: theme.grain.wallStrength,
+        size: 512,
+        anisotropy: Math.min(4, anisotropy),
+      }),
+    );
+    wallMat.needsUpdate = true;
+  };
+
   const setBgTarget = (hex: string) => {
     bgFrom = mixOklchHex(bgFrom, bgTo, bgT);
     bgTo = hex;
     bgT = 0;
     bgClock = 0;
+    paintWall(hex);
   };
 
   const applySlots = (f: number) => {
@@ -1304,6 +1326,7 @@ export function mountShelf(opts: MountOptions): ShelfHandle {
       bgT = 1;
       bgFrom = hex;
       bgTo = hex;
+      paintWall(hex);
     } else if (bgT < 1) {
       bgClock += dt * 1000;
       bgT = Math.min(1, bgClock / theme.bgTransitionMs);
@@ -1311,6 +1334,7 @@ export function mountShelf(opts: MountOptions): ShelfHandle {
       const hex = mixOklchHex(bgFrom, bgTo, eased);
       renderer.setClearColor(new Color(hex), 1);
       opts.onBackground(hex);
+      if (bgT >= 1) paintWall(hex);
     } else {
       const hex = bookBg(Math.round(focusFloat));
       if (bgTo !== hex) {
@@ -1318,6 +1342,7 @@ export function mountShelf(opts: MountOptions): ShelfHandle {
         bgTo = hex;
         renderer.setClearColor(new Color(hex), 1);
         opts.onBackground(hex);
+        paintWall(hex);
       }
     }
   };
@@ -1827,7 +1852,7 @@ export function mountShelf(opts: MountOptions): ShelfHandle {
     getSpineFits: () => spineFits.filter(Boolean),
     getBackgroundTable: () =>
       SHELF_BOOKS.map((b) => {
-        const bg = backgroundForCloth(b.cloth, theme);
+        const bg = backgroundForBook(b, theme);
         const clothO = hexToOklch(b.cloth);
         const bgO = hexToOklch(bg);
         return {

@@ -5,6 +5,7 @@ import {
   contrastRatio,
   hexToOklch,
   inkOnBackground,
+  mixOklchHex,
   mutateCloth,
 } from "./oklch";
 import {
@@ -59,8 +60,22 @@ function pickVariant(iInCat: number, prev: number | null): 0 | 1 | 2 | 3 {
   return 0;
 }
 
-export function backgroundForCloth(cloth: string, theme: ShelfTheme): string {
+/** Stripe식 페어: 갈래 wall을 중심으로, 책 천색을 살짝만 섞음 */
+export function backgroundForCloth(
+  cloth: string,
+  theme: ShelfTheme,
+  wall?: string,
+): string {
+  if (wall) return mixOklchHex(wall, cloth, 0.06);
   return backgroundFromClothRules(cloth, theme.bg);
+}
+
+export function backgroundForBook(
+  book: { cloth: string; categoryId: CategoryId },
+  theme: ShelfTheme,
+): string {
+  const cat = theme.categories.find((c) => c.id === book.categoryId);
+  return backgroundForCloth(book.cloth, theme, cat?.wall);
 }
 
 export function buildCatalog(theme: ShelfTheme = DEFAULT_SHELF_THEME): Built {
@@ -128,7 +143,7 @@ export function buildCatalog(theme: ShelfTheme = DEFAULT_SHELF_THEME): Built {
         categoryId: cat.id,
         category: cat.label,
         cloth,
-        background: backgroundForCloth(cloth, theme),
+        background: backgroundForCloth(cloth, theme, cat.wall),
         height: cat.height,
         thickness,
         center: x + thickness / 2,

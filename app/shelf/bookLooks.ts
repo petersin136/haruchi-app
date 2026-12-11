@@ -47,12 +47,12 @@ export function ensureShelfFonts(families: FontFamilies): Promise<FontReport> {
     try {
       if (document.fonts?.load) {
         await Promise.all([
-          document.fonts.load(`300 64px ${kr}`),
-          document.fonts.load(`400 64px ${kr}`),
-          document.fonts.load(`500 64px ${kr}`),
-          document.fonts.load(`300 64px ${en}`),
-          document.fonts.load(`400 64px ${en}`),
-          document.fonts.load(`500 64px ${en}`),
+          document.fonts.load(`400 64px "${kr}"`),
+          document.fonts.load(`700 64px "${kr}"`),
+          document.fonts.load(`300 64px "${en}"`),
+          document.fonts.load(`400 64px "${en}"`),
+          document.fonts.load(`500 64px "${en}"`),
+          document.fonts.load(`700 64px "${en}"`),
         ]);
         waited = true;
       }
@@ -290,7 +290,7 @@ export async function makeSpineMaps(
   const fitSideways = (es: number, ks: number) => {
     cg.font = `500 ${es}px ${enFam}`;
     const enW = cg.measureText(en).width;
-    cg.font = `400 ${ks}px ${kr}`;
+    cg.font = `600 ${ks}px ${kr}`;
     const krW = cg.measureText(book.name).width;
     const gap = w * 0.1;
     return { enW, krW, total: enW + gap + krW, hit: enW + gap + krW > usable };
@@ -335,7 +335,7 @@ export async function makeSpineMaps(
     g.save();
     g.translate(w / 2, h * 0.52);
     g.rotate(-Math.PI / 2);
-    g.font = `400 ${krSize}px ${kr}`;
+    g.font = `600 ${krSize}px ${kr}`;
     const krW = g.measureText(book.name).width;
     if (krW > usable * 0.38) clipped = true;
     g.fillText(book.name, 0, 0);
@@ -550,7 +550,7 @@ export async function makeCoverMaps(
     const tx = w * 0.55;
     const krPx = Math.round(w * 0.09);
     const enPx = Math.round(w * 0.06);
-    g.font = `500 ${krPx}px "${kr}", "Noto Serif KR", serif`;
+    g.font = `700 ${krPx}px "${kr}", "Gowun Batang", serif`;
     g.fillText(book.name, tx, titleY);
     g.font = `italic 400 ${enPx}px "${enFam}", "Cormorant Garamond", serif`;
     g.fillText(book.nameEn, tx, enY);

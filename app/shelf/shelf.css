@@ -9,7 +9,7 @@
   display: flex;
   flex-direction: column;
   color: var(--shelf-ink);
-  font-family: var(--shelf-noto, var(--font-noto-serif-kr), "Noto Serif KR", serif);
+  font-family: var(--shelf-noto, var(--font-shelf-noto-serif), "Gowun Batang", serif);
   overflow: hidden;
   position: relative;
   transition: background 600ms cubic-bezier(0.32, 0.72, 0, 1);
@@ -35,18 +35,18 @@
 
 .shelf-en {
   font-family: var(--shelf-cormorant, var(--font-shelf-cormorant), "Cormorant Garamond", serif);
-  font-weight: 500;
+  font-weight: 700;
   letter-spacing: 0.02em;
 }
 
 .shelf-kr {
-  font-family: var(--shelf-noto, var(--font-shelf-noto-serif), "Noto Serif KR", serif);
-  font-weight: 300;
+  font-family: var(--shelf-noto, var(--font-shelf-noto-serif), "Gowun Batang", serif);
+  font-weight: 700;
 }
 
 .shelf-top {
   /* Stripe REF: 금선 ≈ 10.4%H @720 → ~75px */
-  padding: 32px 28px 0;
+  padding: 28px 28px 0;
   position: absolute;
   top: 0;
   left: 0;
@@ -59,50 +59,132 @@
   align-items: stretch;
 }
 
-.shelf-top .shelf-link {
+.shelf-top .shelf-link,
+.shelf-top .shelf-tab {
   pointer-events: auto;
+}
+
+.shelf-brand-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  min-width: 0;
 }
 
 .shelf-brand-name {
   margin: 0;
-  font-size: 13px;
-  letter-spacing: 0.04em;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: inherit;
   text-box-trim: trim-both;
   text-box-edge: cap alphabetic;
 }
 
 .shelf-brand-dot {
-  opacity: 0.55;
+  opacity: 0.75;
+  font-weight: 700;
 }
 
 .shelf-link {
-  margin-top: 6px;
+  margin-top: 0;
   padding: 0;
   border: 0;
   background: transparent;
   color: inherit;
   font: inherit;
-  font-size: 12px;
-  opacity: 0.78;
+  font-size: 16px;
+  font-weight: 700;
+  opacity: 1;
   cursor: pointer;
   text-box-trim: trim-both;
   text-box-edge: cap alphabetic;
 }
 
+.shelf-catalog-btn {
+  flex-shrink: 0;
+  font-size: 15px;
+}
+
 .shelf-link:hover {
+  opacity: 0.88;
+}
+
+.shelf-tabs {
+  display: flex;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 0;
+  width: max-content;
+  max-width: 100%;
+  margin-top: 14px;
+  padding: 0;
+  box-sizing: border-box;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  pointer-events: auto;
+}
+
+.shelf-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.shelf-tab {
+  position: relative;
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 4px 11px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-family: var(--shelf-noto, var(--font-shelf-noto-serif), "Gowun Batang", serif);
+  font-size: clamp(12px, 1.05vw, 15px);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  line-height: 1.2;
+  opacity: 0.48;
+  cursor: pointer;
+  white-space: nowrap;
+  text-align: center;
+  text-box-trim: trim-both;
+  text-box-edge: cap alphabetic;
+}
+
+/* 분류 사이 세로 벽선 */
+.shelf-tab + .shelf-tab::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 18%;
+  bottom: 18%;
+  width: 1px;
+  background: currentColor;
+  opacity: 0.32;
+  pointer-events: none;
+}
+
+.shelf-tab:hover {
+  opacity: 0.85;
+}
+
+.shelf-tab.is-active {
   opacity: 1;
+  font-weight: 700;
 }
 
 /* Stripe REF: 금선 ≈ 10%H — 타이틀은 선 아래, 숨 쉴 간격 */
 .shelf-rule {
-  /* REF 금선 ≈ 10.4%H — 브랜드·링크 아래 */
-  margin-top: 8px;
+  /* REF 금선 ≈ 10.4%H — 브랜드·탭 아래 */
+  margin-top: 10px;
   margin-left: -28px;
   margin-right: -28px;
-  height: 1px;
-  background: #ca9e4c;
+  height: 2.5px;
+  background: currentColor;
   box-shadow: none;
-  opacity: 1;
+  opacity: 0.85;
   flex-shrink: 0;
   position: relative;
   z-index: 3;
@@ -129,7 +211,7 @@
   min-height: 0;
   background: transparent;
   pointer-events: none;
-  color: var(--shelf-title-gold);
+  color: inherit;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: geometricPrecision;
@@ -143,29 +225,29 @@
 }
 
 .shelf-title-item.is-active {
-  color: var(--shelf-title-gold);
+  color: inherit;
 }
 
 .shelf-title-en {
   font-family: var(--shelf-cormorant, "Cormorant Garamond", serif);
   font-style: italic;
-  /* REF: 가느다란 이탤릭 — 400도 두꺼워 보임 → 300 */
-  font-size: clamp(32px, 4.6vw, 56px);
-  font-weight: 300;
+  font-size: clamp(34px, 4.8vw, 58px);
+  font-weight: 700;
   letter-spacing: 0.005em;
   line-height: 1;
-  color: #ca9e4c;
+  color: inherit;
   text-box-trim: trim-both;
   text-box-edge: text alphabetic;
 }
 
 .shelf-title-kr {
   margin-top: 6px;
-  font-size: 11px;
-  font-weight: 400;
-  opacity: 0.8;
-  letter-spacing: 0.04em;
-  color: var(--shelf-title-gold-soft);
+  font-family: var(--shelf-noto, var(--font-shelf-noto-serif), "Gowun Batang", serif);
+  font-size: 14px;
+  font-weight: 600;
+  opacity: 0.88;
+  letter-spacing: 0.02em;
+  color: inherit;
   text-box-trim: trim-both;
   text-box-edge: cap alphabetic;
 }
@@ -173,19 +255,20 @@
 .shelf-title-side {
   font-family: var(--shelf-cormorant, "Cormorant Garamond", serif);
   font-style: italic;
-  font-size: clamp(20px, 2.8vw, 36px);
-  font-weight: 300;
+  font-size: clamp(22px, 3vw, 38px);
+  font-weight: 600;
   letter-spacing: 0.005em;
-  color: #b89248;
-  opacity: 0.85;
+  color: inherit;
+  opacity: 0.72;
   text-box-trim: trim-both;
   text-box-edge: text alphabetic;
 }
 
 .shelf-sup {
   margin-left: 6px;
-  font-size: 9px;
-  opacity: 0.7;
+  font-size: 10px;
+  font-weight: 700;
+  opacity: 0.75;
   vertical-align: super;
 }
 
@@ -229,14 +312,17 @@
 
 .shelf-now {
   margin: 0;
-  font-size: 13px;
+  font-size: 16px;
+  font-weight: 700;
+  color: inherit;
   text-box-trim: trim-both;
   text-box-edge: cap alphabetic;
 }
 
 .shelf-read {
   margin-top: 0;
-  font-size: 13px;
+  font-size: 16px;
+  font-weight: 700;
 }
 
 .shelf-flat {
@@ -419,23 +505,38 @@
   }
 
   .shelf-brand-name {
-    font-size: 11px;
+    font-size: 15px;
+    font-weight: 700;
     letter-spacing: 0.03em;
   }
 
   .shelf-link {
-    margin-top: 4px;
-    font-size: 12px;
+    margin-top: 0;
+    font-size: 14px;
+    font-weight: 700;
     min-height: 36px;
     display: inline-flex;
     align-items: center;
   }
 
+  .shelf-tabs {
+    margin-top: 10px;
+    gap: 0;
+    justify-content: flex-start;
+  }
+
+  .shelf-tab {
+    font-size: 11px;
+    font-weight: 600;
+    min-height: 32px;
+    padding: 4px 8px;
+  }
+
   .shelf-rule {
-    margin-top: 6px;
+    margin-top: 8px;
     margin-left: -16px;
     margin-right: -16px;
-    height: 1.5px;
+    height: 2.5px;
   }
 
   .shelf-titles {
@@ -446,17 +547,18 @@
 
   .shelf-title-en {
     font-size: 26px;
-    font-weight: 300;
+    font-weight: 700;
   }
 
   .shelf-title-kr {
     margin-top: 4px;
-    font-size: 10px;
+    font-size: 12px;
+    font-weight: 700;
   }
 
   .shelf-title-side {
     font-size: 16px;
-    font-weight: 300;
+    font-weight: 600;
   }
 
   .shelf-stage {
@@ -510,17 +612,31 @@
   }
 
   .shelf-brand-name {
-    font-size: 10px;
+    font-size: 13px;
+    font-weight: 700;
   }
 
   .shelf-link {
-    margin-top: 2px;
+    margin-top: 0;
     min-height: 28px;
-    font-size: 11px;
+    font-size: 13px;
+    font-weight: 700;
+  }
+
+  .shelf-tabs {
+    margin-top: 6px;
+    gap: 0;
+  }
+
+  .shelf-tab {
+    font-size: 12px;
+    min-height: 28px;
+    padding: 4px 8px;
   }
 
   .shelf-rule {
-    margin-top: 4px;
+    margin-top: 6px;
+    height: 2px;
   }
 
   .shelf-titles {

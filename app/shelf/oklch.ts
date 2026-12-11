@@ -101,8 +101,9 @@ export function mixOklchHex(a: string, b: string, t: number): string {
 }
 
 /**
- * 가운데 책과 같은 H, 낮은 채도, L은 책 밝기에 대비.
- * theme.bg 규칙 (짙은 책→밝은 배경 / 밝은 책→짙은 배경).
+ * 책 천색과 같은 계열의 파스텔 벽.
+ * 짙은 책 → 밝은 파스텔, 밝은 책 → 살짝 깊은 더스티 파스텔(대비).
+ * 항상 파스텔 대역(L≈0.70–0.88)을 유지한다.
  */
 export function backgroundFromClothRules(
   clothHex: string,
@@ -116,9 +117,28 @@ export function backgroundFromClothRules(
     lightBookLMin: number;
   },
 ): string {
-  // Stripe Press 벽 — 어두운 올리브 #2e3228 (밝고 채도 높은 그린 금지).
-  if (!clothHex || !bg) return "#2e3228";
-  return "#2e3228";
+  if (!clothHex) return "#e4ddd4";
+  const cloth = hexToOklch(clothHex);
+  const chroma = bg?.chroma ?? 0.038;
+  let L: number;
+  if (cloth.L < (bg?.darkBookLMax ?? 0.45)) {
+    L = bg?.LDarkBook ?? 0.84;
+  } else if (cloth.L > (bg?.lightBookLMin ?? 0.7)) {
+    L = bg?.LLightBook ?? 0.74;
+  } else {
+    L = bg?.LMidBook ?? 0.8;
+  }
+  // 책과 최소 밝기 차이 — 파스텔 밖으로 나가지 않게 클램프
+  const minDelta = bg?.minDeltaL ?? 0.16;
+  if (Math.abs(L - cloth.L) < minDelta) {
+    L = cloth.L < 0.55 ? Math.min(0.88, cloth.L + minDelta) : Math.max(0.7, cloth.L - minDelta);
+  }
+  L = Math.max(0.7, Math.min(0.88, L));
+  const C = Math.min(
+    0.065,
+    Math.max(chroma, Math.min(0.055, cloth.C * 0.48 + 0.02)),
+  );
+  return oklchToHex({ L, C, H: cloth.H });
 }
 
 /** @deprecated 6~10% 섞기 — 사용 중단 */

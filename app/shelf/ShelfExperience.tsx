@@ -214,20 +214,41 @@ export default function ShelfExperience({
       )}
 
       <header className="shelf-top">
-        <div className="shelf-brand">
+        <div className="shelf-brand-row">
           <p className="shelf-brand-name">
             <span className="shelf-en">Haruchi Library</span>
-            <span className="shelf-brand-dot"> · </span>
-            <span className="shelf-kr">하루치 서재</span>
           </p>
           <button
             type="button"
-            className="shelf-link"
+            className="shelf-link shelf-catalog-btn"
             onClick={() => setCatalogOpen(true)}
           >
             전체 목록
           </button>
         </div>
+        <nav className="shelf-tabs" aria-label="성경 분류">
+          {SHELF_SECTIONS.map((section) => {
+            const active = focus.categoryId === section.id;
+            return (
+              <button
+                key={section.id}
+                type="button"
+                className={`shelf-tab${active ? " is-active" : ""}`}
+                aria-current={active ? "true" : undefined}
+                onClick={() => {
+                  const idx = SHELF_BOOKS.findIndex(
+                    (b) => b.categoryId === section.id,
+                  );
+                  if (idx < 0) return;
+                  setFocusId(SHELF_BOOKS[idx].id);
+                  engineRef.current?.goToIndex(idx);
+                }}
+              >
+                {section.label}
+              </button>
+            );
+          })}
+        </nav>
         {/* 금색 선은 타이틀 위 — 글자와 겹치지 않게 */}
         <div className="shelf-rule" aria-hidden />
         {mode !== "flat" ? (

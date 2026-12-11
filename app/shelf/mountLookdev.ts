@@ -27,7 +27,7 @@ import {
   makeSpineMaps,
   resetShelfFontCache,
 } from "./bookLooks";
-import { SHELF_BOOKS, backgroundForCloth } from "./catalog";
+import { SHELF_BOOKS, backgroundForBook } from "./catalog";
 import { makeCottonMaps } from "./cottonTexture";
 import { makeBookParts } from "./makeBookGeometry";
 import { darkenCloth, hexToOklch } from "./oklch";
@@ -212,7 +212,7 @@ export function mountLookdev(opts: Opts): LookdevHandle {
     cotton.roughness.repeat.set(2.4, 2.4);
 
     const book = SHELF_BOOKS[bookIndex];
-    const bg = backgroundForCloth(book.cloth, theme);
+    const bg = backgroundForBook(book, theme);
     wallMat.color.set(bg);
     renderer.setClearColor(new Color(bg), 1);
     opts.onBackground(bg);

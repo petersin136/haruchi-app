@@ -20,7 +20,13 @@ export type CoverTitlePlacement = "top" | "bottom";
 export type CategoryTheme = {
   id: CategoryId;
   label: string;
+  /** 천(클로스) — Stripe Press식 채도 있는 원단색 */
   cloth: string;
+  /**
+   * 벽 — 책과 페어로 고른 바탕.
+   * 짙은 벽(네이비·버건디) 또는 밝은 뉴트럴 파스텔.
+   */
+  wall: string;
   height: number;
 };
 
@@ -156,19 +162,20 @@ export const DEFAULT_SHELF_THEME: ShelfTheme = {
   /** Stripe 실측: 책등 T/H ≈ 0.10, gap/spine ≈ 0.35. 스카이라인 ±4% */
   /** 높이 통일 — 들쭉날쭉 스카이라인 금지 */
   categories: [
-    { id: "law", label: "율법서", cloth: "#8C6A5D", height: 1.1 },
-    { id: "history", label: "역사서", cloth: "#7D8270", height: 1.1 },
-    { id: "poetry", label: "시가서", cloth: "#C9AFA3", height: 1.1 },
-    { id: "major", label: "대선지서", cloth: "#3A4556", height: 1.1 },
-    { id: "minor", label: "소선지서", cloth: "#8E9AA5", height: 1.1 },
-    { id: "gospel", label: "복음서", cloth: "#EEEAE2", height: 1.1 },
-    { id: "acts", label: "사도행전", cloth: "#B8956A", height: 1.1 },
-    { id: "paul", label: "바울서신", cloth: "#6E8075", height: 1.1 },
-    { id: "general", label: "공동서신", cloth: "#C2B6A6", height: 1.1 },
-    { id: "revelation", label: "요한계시록", cloth: "#4E3F4B", height: 1.1 },
+    /* Stripe Press 레퍼런스 페어: 채도 있는 천 + 대비 벽(딥 or 라이트 뉴트럴) */
+    { id: "law", label: "모세오경", cloth: "#6B3F2E", wall: "#E2D6C8", height: 1.1 },
+    { id: "history", label: "역사서", cloth: "#4F5C40", wall: "#D6D8CE", height: 1.1 },
+    { id: "poetry", label: "시가서", cloth: "#CDB89F", wall: "#EBE4DA", height: 1.1 },
+    { id: "major", label: "대선지서", cloth: "#2A3A4E", wall: "#1A2740", height: 1.1 },
+    { id: "minor", label: "소선지서", cloth: "#5E6F7E", wall: "#D5DBE2", height: 1.1 },
+    { id: "gospel", label: "사복음서", cloth: "#E8E2D6", wall: "#2C2C30", height: 1.1 },
+    { id: "acts", label: "사도행전", cloth: "#C4A02A", wall: "#E6E3DB", height: 1.1 },
+    { id: "paul", label: "바울서신", cloth: "#355445", wall: "#D2D9D2", height: 1.1 },
+    { id: "general", label: "공동서신", cloth: "#A0654E", wall: "#E5D8CC", height: 1.1 },
+    { id: "revelation", label: "요한계시록", cloth: "#5C2438", wall: "#3D1528", height: 1.1 },
   ],
-  variantAmpL: 0.09,
-  variantAmpH: 6,
+  variantAmpL: 0.11,
+  variantAmpH: 14,
   toneMapping: "Neutral",
   exposure: 1.02,
   lights: {
@@ -198,16 +205,17 @@ export const DEFAULT_SHELF_THEME: ShelfTheme = {
    * #2e3228 (rgb 46,50,40). 입자 유지.
    */
   bgBase: "#2e3228",
-  bgMixFromCloth: 0,
+  bgMixFromCloth: 1,
   bgTransitionMs: 700,
   bg: {
-    chroma: 0.018,
-    LDarkBook: 0.3,
-    LMidBook: 0.295,
-    LLightBook: 0.28,
-    minDeltaL: 0.04,
-    darkBookLMax: 0.45,
-    lightBookLMin: 0.7,
+    /** 책 계열 파스텔 벽 — 채도는 낮게, 밝기는 책과 대비 */
+    chroma: 0.04,
+    LDarkBook: 0.84,
+    LMidBook: 0.8,
+    LLightBook: 0.74,
+    minDeltaL: 0.16,
+    darkBookLMax: 0.48,
+    lightBookLMin: 0.68,
   },
   layout: {
     /**
