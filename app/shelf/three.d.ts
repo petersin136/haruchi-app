@@ -126,9 +126,13 @@ declare module "three" {
   }
 
   export class BufferAttribute {
+    array: ArrayLike<number>;
+    count: number;
+    needsUpdate: boolean;
     constructor(array: ArrayLike<number>, itemSize: number);
   }
   export class BufferGeometry {
+    attributes: Record<string, BufferAttribute>;
     dispose(): void;
     setAttribute(name: string, attribute: BufferAttribute): this;
     setIndex(indices: number[] | BufferAttribute): this;

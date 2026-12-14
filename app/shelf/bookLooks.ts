@@ -38,6 +38,198 @@ function primaryFamily(family: string): string {
   return raw.replace(/^['"]|['"]$/g, "");
 }
 
+/** 1×1 단색 텍스처 — 비싼 per-pixel 맵 대신 */
+function solidTex(
+  hex: string,
+  anisotropy: number,
+  srgb: boolean,
+): Texture {
+  const c = document.createElement("canvas");
+  c.width = 1;
+  c.height = 1;
+  const g = c.getContext("2d")!;
+  g.fillStyle = hex;
+  g.fillRect(0, 0, 1, 1);
+  return canvasTex(c, anisotropy, srgb);
+}
+
+/**
+ * 마스크(흰 글자) → 금장 PBR.
+ * metal↑ / rough↓ + 디보스 노멀(눌린 박).
+ */
+function foilPbrFromMask(
+  mask: HTMLCanvasElement,
+  anisotropy: number,
+  opts?: { includeClothGrain?: boolean },
+): { roughnessMap: Texture; metalnessMap: Texture; normalMap: Texture } {
+  const w = mask.width;
+  const h = mask.height;
+
+  // roughness: 천·박 모두 무광. 박만 아주 살짝 덜 거칠게
+  const rough = document.createElement("canvas");
+  rough.width = w;
+  rough.height = h;
+  const rg = rough.getContext("2d")!;
+  rg.fillStyle = "#dcdcdc"; // cloth ~0.86
+  rg.fillRect(0, 0, w, h);
+  rg.globalCompositeOperation = "destination-out";
+  rg.drawImage(mask, 0, 0);
+  rg.globalCompositeOperation = "source-over";
+  const roughGlyph = document.createElement("canvas");
+  roughGlyph.width = w;
+  roughGlyph.height = h;
+  const rgg = roughGlyph.getContext("2d")!;
+  rgg.fillStyle = "#c8c8c8"; // ~0.78 — 거의 천과 같은 무광
+  rgg.fillRect(0, 0, w, h);
+  rgg.globalCompositeOperation = "destination-in";
+  rgg.drawImage(mask, 0, 0);
+  rg.drawImage(roughGlyph, 0, 0);
+
+  // metalness: 약하게만 — 촌스러운 크롬 금지
+  const metal = document.createElement("canvas");
+  metal.width = w;
+  metal.height = h;
+  const mt = metal.getContext("2d")!;
+  mt.fillStyle = "#000000";
+  mt.fillRect(0, 0, w, h);
+  mt.globalAlpha = 0.12;
+  mt.drawImage(mask, 0, 0);
+  mt.globalAlpha = 1;
+
+  // 디보스 노멀 — 글자가 천보다 파임
+  const normal = makeDebossNormalFromMask(mask, anisotropy, opts?.includeClothGrain);
+
+  return {
+    roughnessMap: canvasTex(rough, anisotropy, false),
+    metalnessMap: canvasTex(metal, anisotropy, false),
+    normalMap: normal,
+  };
+}
+
+/** 흰 마스크 → 눌린 깊이 노멀. 가죽 미세 결도 약하게 합성 */
+function makeDebossNormalFromMask(
+  mask: HTMLCanvasElement,
+  anisotropy: number,
+  withGrain = true,
+): Texture {
+  const w = mask.width;
+  const h = mask.height;
+  // 캔버스 블러로 소프트 마스크 (픽셀 박스블러 대비 훨씬 빠름)
+  const soft = document.createElement("canvas");
+  soft.width = w;
+  soft.height = h;
+  const sg = soft.getContext("2d", { willReadFrequently: true })!;
+  sg.filter = `blur(${Math.max(1.2, Math.min(w, h) * 0.0035)}px)`;
+  sg.drawImage(mask, 0, 0);
+  sg.filter = "none";
+  const mdata = sg.getImageData(0, 0, w, h).data;
+
+  const heights = new Float32Array(w * h);
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      const glyph = mdata[(y * w + x) * 4] / 255;
+      // 글자 = 파임(디보스). 얕고 담백하게
+      let ht = 1 - glyph * 0.55;
+      if (withGrain) {
+        const cell = 1.35;
+        const u = ((((x % cell) + cell) % cell) / cell);
+        const v = ((((y % cell) + cell) % cell) / cell);
+        const bump =
+          Math.max(0, 1 - Math.max(Math.abs(u - 0.5), Math.abs(v - 0.5)) * 2.1);
+        ht += bump * bump * 0.04 * (1 - glyph);
+      }
+      heights[y * w + x] = ht;
+    }
+  }
+
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  const g = c.getContext("2d")!;
+  const img = g.createImageData(w, h);
+  const str = 2.4;
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      const hl = heights[y * w + Math.max(0, x - 1)];
+      const hr = heights[y * w + Math.min(w - 1, x + 1)];
+      const hd = heights[Math.max(0, y - 1) * w + x];
+      const hu = heights[Math.min(h - 1, y + 1) * w + x];
+      let dx = (hl - hr) * str;
+      let dy = (hd - hu) * str;
+      const inv = 1 / Math.sqrt(dx * dx + dy * dy + 1);
+      dx *= inv;
+      dy *= inv;
+      const dz = inv;
+      const o = (y * w + x) * 4;
+      img.data[o] = Math.round((dx * 0.5 + 0.5) * 255);
+      img.data[o + 1] = Math.round((dy * 0.5 + 0.5) * 255);
+      img.data[o + 2] = Math.round((dz * 0.5 + 0.5) * 255);
+      img.data[o + 3] = 255;
+    }
+  }
+  g.putImageData(img, 0, 0);
+  return canvasTex(c, anisotropy, false);
+}
+
+/** 공유 가죽/버크럼 결 — 책마다 getImageData 직조 금지 */
+let weaveGrain: HTMLCanvasElement | null = null;
+function getWeaveGrain(): HTMLCanvasElement {
+  // HMR에서 이전 굵은 결 캐시 쓰지 않게 — 모듈 리로드 시 null
+  if (weaveGrain) return weaveGrain;
+  const s = 192;
+  const c = document.createElement("canvas");
+  c.width = s;
+  c.height = s;
+  const g = c.getContext("2d")!;
+  const img = g.createImageData(s, s);
+  const cell = 1.0;
+  const skew = 0.1;
+  for (let y = 0; y < s; y += 1) {
+    for (let x = 0; x < s; x += 1) {
+      const xs = x + y * skew;
+      const ys = y - x * skew * 0.3;
+      const u = (((xs % cell) + cell) % cell) / cell;
+      const v = (((ys % cell) + cell) % cell) / cell;
+      const ax = Math.abs(u - 0.5) * 2.15;
+      const ay = Math.abs(v - 0.5) * 2.15;
+      const soft = Math.max(0, 1 - Math.max(ax, ay));
+      const bump = soft * soft * (3 - 2 * soft);
+      const pore =
+        (((Math.sin(x * 12.9 + y * 78.2) * 43758.5) % 1) + 1) % 1;
+      const n = bump * 0.35 + pore * 0.45 + 0.3;
+      const d = Math.floor(162 + (n - 0.5) * 36);
+      const j = (y * s + x) * 4;
+      img.data[j] = d;
+      img.data[j + 1] = d;
+      img.data[j + 2] = d;
+      img.data[j + 3] = 255;
+    }
+  }
+  g.putImageData(img, 0, 0);
+  weaveGrain = c;
+  return c;
+}
+
+function fillClothWithGrain(
+  g: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  cloth: string,
+) {
+  g.fillStyle = cloth;
+  g.fillRect(0, 0, w, h);
+  g.save();
+  g.globalCompositeOperation = "multiply";
+  g.globalAlpha = 0.2;
+  const grain = getWeaveGrain();
+  for (let y = 0; y < h; y += grain.height) {
+    for (let x = 0; x < w; x += grain.width) {
+      g.drawImage(grain, x, y);
+    }
+  }
+  g.restore();
+}
+
 export function ensureShelfFonts(families: FontFamilies): Promise<FontReport> {
   if (fontReady) return fontReady;
   fontReady = (async () => {
@@ -70,22 +262,56 @@ export function ensureShelfFonts(families: FontFamilies): Promise<FontReport> {
   return fontReady;
 }
 
-/** 톤온톤 박 색 — 같은 H, L 규칙 */
+/**
+ * 담백한 무광 박.
+ * 짙은 천 → 옅은 앤틱 골드(채도↓). 밝은 천 → 톤온톤 다크.
+ */
 export function foilHex(clothHex: string): string {
   const o = hexToOklch(clothHex);
-  if (o.L < 0.45) {
-    // 짙은 책: 박 대비↑ — 흐릿한 금박 금지
+  if (o.L < 0.55) {
+    // 옅은 앤틱 — 채도·명도 낮춰 촌스러움 제거
     return oklchToHex({
-      L: Math.min(0.82, o.L + 0.28),
-      C: Math.max(0.012, o.C * 0.55),
-      H: o.H,
+      L: 0.5,
+      C: 0.028,
+      H: 80,
     });
   }
   return oklchToHex({
-    L: Math.max(0.1, o.L - 0.36),
-    C: Math.max(0.014, o.C * 0.85),
+    L: Math.max(0.2, o.L - 0.28),
+    C: Math.max(0.01, o.C * 0.4),
     H: o.H,
   });
+}
+
+/** 무광·눌린 박 — 담백한 디보스만 */
+function paintFoilGlyphAlbedo(
+  g: CanvasRenderingContext2D,
+  paint: (ctx: CanvasRenderingContext2D, fill: string) => void,
+  foil: string,
+) {
+  const o = hexToOklch(foil);
+  const deep = oklchToHex({
+    L: Math.max(0.08, o.L - 0.16),
+    C: o.C * 0.75,
+    H: o.H,
+  });
+
+  // 본체 (무광 단색) — 아래쪽 드롭섀도 넣으면 볼록해 보임 → 금지
+  paint(g, foil);
+
+  // 빛 쪽(위·왼) 안쪽만 어둡게 — 파여 들어간 벽
+  g.save();
+  g.globalCompositeOperation = "multiply";
+  g.globalAlpha = 0.38;
+  g.translate(-1.0, -1.0);
+  paint(g, deep);
+  g.restore();
+
+  // 본체 약하게 다시 — 가장자리 림만
+  g.save();
+  g.globalAlpha = 0.7;
+  paint(g, foil);
+  g.restore();
 }
 
 function drawMark(
@@ -222,9 +448,9 @@ export async function makeSpineMaps(
   theme: ShelfTheme = DEFAULT_SHELF_THEME,
 ): Promise<SpineMaps> {
   await ensureShelfFonts(families);
-  /* 해상도↑ — 책등 박 글씨 흐림 완화 */
-  const w = 384;
-  const h = 1536;
+  /* 해상도 — 체감 품질 유지, CPU 부담 축소 */
+  const w = 256;
+  const h = 1024;
   const margin = h * 0.08;
 
   const color = document.createElement("canvas");
@@ -237,35 +463,7 @@ export async function makeSpineMaps(
   mask.height = h;
   const mg = mask.getContext("2d")!;
 
-  cg.fillStyle = book.cloth;
-  cg.fillRect(0, 0, w, h);
-  {
-    // 얇은 모직 — 미세 결만 (굵은 격자 금지)
-    const img = cg.getImageData(0, 0, w, h);
-    const period = 2.4;
-    for (let y = 0; y < h; y += 1) {
-      for (let x = 0; x < w; x += 1) {
-        const cellX = Math.floor(x / period);
-        const cellY = Math.floor(y / period);
-        const u = (x / period) % 1;
-        const v = (y / period) % 1;
-        const warpOnTop = (cellX + cellY) % 2 === 0;
-        const threadU = Math.abs(u - 0.5) * 2;
-        const threadV = Math.abs(v - 0.5) * 2;
-        const raised = warpOnTop
-          ? Math.sqrt(Math.max(0, 1 - threadV * threadV))
-          : Math.sqrt(Math.max(0, 1 - threadU * threadU));
-        const fiber = Math.sin(x * 19.1 + y * 7.3) * 0.5;
-        const n = raised * 0.55 + fiber * 0.2 + 0.35;
-        const j = (y * w + x) * 4;
-        const d = (n - 0.5) * 10;
-        img.data[j] = Math.max(0, Math.min(255, img.data[j] + d));
-        img.data[j + 1] = Math.max(0, Math.min(255, img.data[j + 1] + d));
-        img.data[j + 2] = Math.max(0, Math.min(255, img.data[j + 2] + d));
-      }
-    }
-    cg.putImageData(img, 0, 0);
-  }
+  fillClothWithGrain(cg, w, h, book.cloth);
   if (book.specialPattern && theme.showSpecialPattern) {
     specialTone(cg, w, h, book.cloth);
   }
@@ -345,89 +543,26 @@ export async function makeSpineMaps(
     return { clipped };
   };
 
-  const colorPaint = paintGlyphs(cg, foil);
+  // 마스크 먼저 (디보스·메탈용)
   paintGlyphs(mg, "#ffffff");
+  // 알베도 금장 — 디보스 림 + 에나멜 하이라이트
+  let clipped = false;
+  paintFoilGlyphAlbedo(cg, (ctx, fill) => {
+    const r = paintGlyphs(ctx, fill);
+    if (r.clipped) clipped = true;
+  }, foil);
 
-  // roughness / metalness / normal from mask
-  const rough = document.createElement("canvas");
-  rough.width = w;
-  rough.height = h;
-  const rg = rough.getContext("2d", { willReadFrequently: true })!;
-  const metal = document.createElement("canvas");
-  metal.width = w;
-  metal.height = h;
-  const mt = metal.getContext("2d", { willReadFrequently: true })!;
-  const norm = document.createElement("canvas");
-  norm.width = w;
-  norm.height = h;
-  const ng = norm.getContext("2d", { willReadFrequently: true })!;
-
-  const maskData = mg.getImageData(0, 0, w, h);
-  const roughImg = rg.createImageData(w, h);
-  const metalImg = mt.createImageData(w, h);
-  const heightField = new Float32Array(w * h);
-
-  for (let i = 0; i < w * h; i += 1) {
-    const a = maskData.data[i * 4] / 255; // white mask
-    // 박: roughness 0.25~0.4, 천: ~0.9
-    const r = 0.9 * (1 - a) + (0.25 + a * 0.15) * a;
-    const rv = Math.floor(r * 255);
-    roughImg.data[i * 4] = rv;
-    roughImg.data[i * 4 + 1] = rv;
-    roughImg.data[i * 4 + 2] = rv;
-    roughImg.data[i * 4 + 3] = 255;
-    // 박 metalness 0.5~0.7
-    const m = a * (0.5 + 0.2 * a);
-    const mv = Math.floor(m * 255);
-    metalImg.data[i * 4] = mv;
-    metalImg.data[i * 4 + 1] = mv;
-    metalImg.data[i * 4 + 2] = mv;
-    metalImg.data[i * 4 + 3] = 255;
-    // 눌린 깊이: 박 영역이 낮음
-    heightField[i] = 0.5 - a * 0.42;
-  }
-  rg.putImageData(roughImg, 0, 0);
-  mt.putImageData(metalImg, 0, 0);
-
-  const nimg = ng.createImageData(w, h);
-  for (let y = 0; y < h; y += 1) {
-    for (let x = 0; x < w; x += 1) {
-      const i = y * w + x;
-      const hL = heightField[y * w + Math.max(0, x - 1)];
-      const hR = heightField[y * w + Math.min(w - 1, x + 1)];
-      const hU = heightField[Math.max(0, y - 1) * w + x];
-      const hD = heightField[Math.min(h - 1, y + 1) * w + x];
-      const dx = (hL - hR) * 3.2;
-      const dy = (hU - hD) * 3.2;
-      const o = i * 4;
-      nimg.data[o] = Math.floor((dx * 0.5 + 0.5) * 255);
-      nimg.data[o + 1] = Math.floor((dy * 0.5 + 0.5) * 255);
-      nimg.data[o + 2] = 255;
-      nimg.data[o + 3] = 255;
-    }
-  }
-  ng.putImageData(nimg, 0, 0);
-
-  // 여백·잘림 검사: 마스크 흰 픽셀이 margin 밖이면 clipped
-  let inkOutside = false;
-  for (let y = 0; y < h; y += 1) {
-    for (let x = 0; x < w; x += 1) {
-      if (maskData.data[(y * w + x) * 4] < 40) continue;
-      if (y < margin - 1 || y > h - margin + 1) inkOutside = true;
-      if (x < w * 0.08 || x > w * 0.92) inkOutside = true;
-    }
-  }
-  const clipped = colorPaint.clipped || inkOutside;
-  const marginOk = !inkOutside;
+  const pbr = foilPbrFromMask(mask, anisotropy, { includeClothGrain: true });
+  const marginOk = !clipped;
 
   const fallback =
     usedFallback(kr, book.name) || usedFallback(enFam, book.nameEn);
 
   return {
     map: canvasTex(color, anisotropy, true),
-    roughnessMap: canvasTex(rough, anisotropy, false),
-    metalnessMap: canvasTex(metal, anisotropy, false),
-    normalMap: canvasTex(norm, anisotropy, false),
+    roughnessMap: pbr.roughnessMap,
+    metalnessMap: pbr.metalnessMap,
+    normalMap: pbr.normalMap,
     usedFallback: fallback,
     fit: {
       id: book.id,
@@ -465,8 +600,8 @@ export async function makeCoverMaps(
   usedFallback: boolean;
 }> {
   await ensureShelfFonts(families);
-  const w = 512;
-  const h = 768;
+  const w = 384;
+  const h = 576;
   const color = document.createElement("canvas");
   color.width = w;
   color.height = h;
@@ -476,71 +611,22 @@ export async function makeCoverMaps(
   mask.height = h;
   const mg = mask.getContext("2d")!;
 
-  cg.fillStyle = book.cloth;
-  cg.fillRect(0, 0, w, h);
-  {
-    const img = cg.getImageData(0, 0, w, h);
-    const period = 2.6;
-    for (let y = 0; y < h; y += 1) {
-      for (let x = 0; x < w; x += 1) {
-        const cellX = Math.floor(x / period);
-        const cellY = Math.floor(y / period);
-        const u = (x / period) % 1;
-        const v = (y / period) % 1;
-        const warpOnTop = (cellX + cellY) % 2 === 0;
-        const threadU = Math.abs(u - 0.5) * 2;
-        const threadV = Math.abs(v - 0.5) * 2;
-        const raised = warpOnTop
-          ? Math.sqrt(Math.max(0, 1 - threadV * threadV))
-          : Math.sqrt(Math.max(0, 1 - threadU * threadU));
-        const fiber = Math.sin(x * 17.3 + y * 5.1) * 0.5;
-        const d = (raised * 0.5 + fiber * 0.2 - 0.35) * 9;
-        const j = (y * w + x) * 4;
-        img.data[j] = Math.max(0, Math.min(255, img.data[j] + d));
-        img.data[j + 1] = Math.max(0, Math.min(255, img.data[j + 1] + d));
-        img.data[j + 2] = Math.max(0, Math.min(255, img.data[j + 2] + d));
-      }
-    }
-    cg.putImageData(img, 0, 0);
-  }
+  fillClothWithGrain(cg, w, h, book.cloth);
   if (book.specialPattern && theme.showSpecialPattern) {
     specialTone(cg, w, h, book.cloth);
   }
   mg.fillStyle = "#000";
   mg.fillRect(0, 0, w, h);
 
-  /* 표지 박: 천과 대비를 강하게 — 기울여도 이름이 죽지 않게 */
-  const foilBase = foilHex(book.cloth);
-  const foilO = hexToOklch(foilBase);
-  const clothO = hexToOklch(book.cloth);
-  const foil =
-    Math.abs(foilO.L - clothO.L) < 0.22
-      ? oklchToHex({
-          L: clothO.L > 0.5 ? Math.max(0.12, clothO.L - 0.45) : Math.min(0.88, clothO.L + 0.4),
-          C: Math.max(0.04, clothO.C * 0.5),
-          H: clothO.L > 0.5 ? 85 : clothO.H,
-        })
-      : foilBase;
+  const foil = foilHex(book.cloth);
   const kr = primaryFamily(families.serifKr);
   const enFam = primaryFamily(families.serifEn);
   const top = theme.coverTitlePlacement === "top";
   const titleY = top ? h * 0.22 : h * 0.78;
   const enY = top ? h * 0.3 : h * 0.84;
 
-  // 힌지 — 좁고 진한 크리즈 + 얇은 하이라이트
-  {
-    const hx = w * 0.1;
-    const soft = cg.createLinearGradient(hx - 18, 0, hx + 28, 0);
-    soft.addColorStop(0, "rgba(0,0,0,0)");
-    soft.addColorStop(0.35, "rgba(0,0,0,0.04)");
-    soft.addColorStop(0.48, "rgba(0,0,0,0.14)");
-    soft.addColorStop(0.55, "rgba(0,0,0,0.2)");
-    soft.addColorStop(0.62, "rgba(255,255,255,0.06)");
-    soft.addColorStop(0.78, "rgba(0,0,0,0.03)");
-    soft.addColorStop(1, "rgba(0,0,0,0)");
-    cg.fillStyle = soft;
-    cg.fillRect(hx - 20, h * 0.02, 50, h * 0.96);
-  }
+  // French groove — 위·아래 끝까지(여백 금지). AO + 어깨 하이라이트
+  paintFrenchGrooveAlbedo(cg, w, h);
 
   const paint = (g: CanvasRenderingContext2D, fill: string) => {
     g.fillStyle = fill;
@@ -555,85 +641,225 @@ export async function makeCoverMaps(
     g.font = `italic 400 ${enPx}px "${enFam}", "Cormorant Garamond", serif`;
     g.fillText(book.nameEn, tx, enY);
   };
-  paint(cg, foil);
   paint(mg, "#ffffff");
-  /* 박 대비 보강 */
-  {
-    const o = hexToOklch(foil);
-    const boost = oklchToHex({
-      L: o.L > 0.5 ? Math.min(0.92, o.L + 0.08) : Math.max(0.08, o.L - 0.08),
-      C: Math.min(0.12, o.C + 0.02),
-      H: o.H,
-    });
-    cg.globalAlpha = 0.9;
-    paint(cg, boost);
-    cg.globalAlpha = 1;
-  }
+  paintFoilGlyphAlbedo(cg, paint, foil);
 
-  const rough = document.createElement("canvas");
-  rough.width = w;
-  rough.height = h;
-  const rg = rough.getContext("2d", { willReadFrequently: true })!;
-  const metal = document.createElement("canvas");
-  metal.width = w;
-  metal.height = h;
-  const mtg = metal.getContext("2d", { willReadFrequently: true })!;
-  const norm = document.createElement("canvas");
-  norm.width = w;
-  norm.height = h;
-  const ng = norm.getContext("2d", { willReadFrequently: true })!;
-
-  const maskData = mg.getImageData(0, 0, w, h);
-  const roughImg = rg.createImageData(w, h);
-  const metalImg = mtg.createImageData(w, h);
-  const heightField = new Float32Array(w * h);
-  const hingeX = w * 0.1;
-  for (let i = 0; i < w * h; i += 1) {
-    const a = maskData.data[i * 4] / 255;
-    const x = i % w;
-    // 또렷한 힌지 선 — 좁고 깊게
-    const hingeD = Math.exp(-((x - hingeX) ** 2) / 55);
-    const r = 0.9 * (1 - a) + 0.32 * a;
-    const rv = Math.floor(r * 255);
-    roughImg.data[i * 4] = rv;
-    roughImg.data[i * 4 + 1] = rv;
-    roughImg.data[i * 4 + 2] = rv;
-    roughImg.data[i * 4 + 3] = 255;
-    const m = a * 0.58;
-    const mv = Math.floor(m * 255);
-    metalImg.data[i * 4] = mv;
-    metalImg.data[i * 4 + 1] = mv;
-    metalImg.data[i * 4 + 2] = mv;
-    metalImg.data[i * 4 + 3] = 255;
-    heightField[i] = 0.5 - a * 0.4 - hingeD * 0.11;
-  }
-  rg.putImageData(roughImg, 0, 0);
-  mtg.putImageData(metalImg, 0, 0);
-  const nimg = ng.createImageData(w, h);
-  for (let y = 0; y < h; y += 1) {
-    for (let x = 0; x < w; x += 1) {
-      const i = y * w + x;
-      const hL = heightField[y * w + Math.max(0, x - 1)];
-      const hR = heightField[y * w + Math.min(w - 1, x + 1)];
-      const hU = heightField[Math.max(0, y - 1) * w + x];
-      const hD = heightField[Math.min(h - 1, y + 1) * w + x];
-      const o = i * 4;
-      nimg.data[o] = Math.floor(((hL - hR) * 3 * 0.5 + 0.5) * 255);
-      nimg.data[o + 1] = Math.floor(((hU - hD) * 3 * 0.5 + 0.5) * 255);
-      nimg.data[o + 2] = 255;
-      nimg.data[o + 3] = 255;
-    }
-  }
-  ng.putImageData(nimg, 0, 0);
+  // 홈 노멀 + 금장 디보스 노멀 합성
+  const grooveN = makeFrenchGrooveNormalMap(w, h, anisotropy);
+  const foilPbr = foilPbrFromMask(mask, anisotropy, { includeClothGrain: true });
+  const mergedNormal = mergeNormalMaps(
+    grooveN,
+    foilPbr.normalMap,
+    w,
+    h,
+    anisotropy,
+  );
 
   return {
     map: canvasTex(color, anisotropy, true),
-    roughnessMap: canvasTex(rough, anisotropy, false),
-    metalnessMap: canvasTex(metal, anisotropy, false),
-    normalMap: canvasTex(norm, anisotropy, false),
+    roughnessMap: foilPbr.roughnessMap,
+    metalnessMap: foilPbr.metalnessMap,
+    normalMap: mergedNormal,
     usedFallback:
       usedFallback(kr, book.name) || usedFallback(enFam, book.nameEn),
   };
+}
+
+/** 두 노멀맵 합성 — A 위에 B의 기울기를 더함 */
+function mergeNormalMaps(
+  base: Texture,
+  overlay: Texture,
+  w: number,
+  h: number,
+  anisotropy: number,
+): Texture {
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  const g = c.getContext("2d")!;
+  // base
+  const bImg = (base as CanvasTexture).image as HTMLCanvasElement | undefined;
+  const oImg = (overlay as CanvasTexture).image as HTMLCanvasElement | undefined;
+  if (bImg) g.drawImage(bImg, 0, 0, w, h);
+  else {
+    g.fillStyle = "#8080ff";
+    g.fillRect(0, 0, w, h);
+  }
+  if (!oImg) return canvasTex(c, anisotropy, false);
+
+  const baseData = g.getImageData(0, 0, w, h);
+  const oc = document.createElement("canvas");
+  oc.width = w;
+  oc.height = h;
+  const og = oc.getContext("2d")!;
+  og.drawImage(oImg, 0, 0, w, h);
+  const overData = og.getImageData(0, 0, w, h);
+
+  for (let i = 0; i < baseData.data.length; i += 4) {
+    // unpack normals from [0,1] to [-1,1]
+    const bx = baseData.data[i] / 255 * 2 - 1;
+    const by = baseData.data[i + 1] / 255 * 2 - 1;
+    const bz = baseData.data[i + 2] / 255 * 2 - 1;
+    const ox = overData.data[i] / 255 * 2 - 1;
+    const oy = overData.data[i + 1] / 255 * 2 - 1;
+    const oz = overData.data[i + 2] / 255 * 2 - 1;
+    // 화이트아웃 합성 (UDN 근사)
+    let nx = bx + ox;
+    let ny = by + oy;
+    let nz = bz * oz;
+    const inv = 1 / Math.sqrt(nx * nx + ny * ny + nz * nz + 1e-6);
+    nx *= inv;
+    ny *= inv;
+    nz *= inv;
+    baseData.data[i] = Math.round((nx * 0.5 + 0.5) * 255);
+    baseData.data[i + 1] = Math.round((ny * 0.5 + 0.5) * 255);
+    baseData.data[i + 2] = Math.round((nz * 0.5 + 0.5) * 255);
+  }
+  g.putImageData(baseData, 0, 0);
+  base.dispose();
+  overlay.dispose();
+  return canvasTex(c, anisotropy, false);
+}
+
+/** 접힘 홈 albedo — 가늘고 얕게(전 높이). 과한 트렌치 금지 */
+function paintFrenchGrooveAlbedo(
+  cg: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+) {
+  const hx = w * 0.1;
+  const soft = cg.createLinearGradient(hx - 12, 0, hx + 16, 0);
+  soft.addColorStop(0, "rgba(0,0,0,0)");
+  soft.addColorStop(0.3, "rgba(0,0,0,0.04)");
+  soft.addColorStop(0.48, "rgba(0,0,0,0.14)");
+  soft.addColorStop(0.55, "rgba(0,0,0,0.18)");
+  soft.addColorStop(0.62, "rgba(255,255,255,0.05)");
+  soft.addColorStop(0.82, "rgba(0,0,0,0.03)");
+  soft.addColorStop(1, "rgba(0,0,0,0)");
+  cg.fillStyle = soft;
+  cg.fillRect(hx - 12, 0, 28, h);
+}
+
+/**
+ * 높이장 → 노멀. French groove 는 스파인쪽(u≈0.1)만.
+ * 앞날(u→1)에 edge 패임을 넣으면 오른쪽이 두 번째 힌지로 보임 — 금지.
+ */
+function makeFrenchGrooveNormalMap(
+  w: number,
+  h: number,
+  anisotropy: number,
+): Texture {
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  const g = c.getContext("2d")!;
+  const img = g.createImageData(w, h);
+  const hx = w * 0.1;
+  const half = Math.max(4, w * 0.032);
+  const heights = new Float32Array(w * h);
+  for (let y = 0; y < h; y += 1) {
+    const v = h <= 1 ? 0.5 : y / (h - 1);
+    const edge = Math.max(0, Math.abs(v * 2 - 1) - 0.96) / 0.04;
+    const edgeS = edge * edge * (3 - 2 * edge);
+    for (let x = 0; x < w; x += 1) {
+      const t = (x - hx) / half;
+      const groove =
+        Math.abs(t) < 1 ? Math.cos(t * Math.PI) * 0.5 + 0.5 : 0;
+      // 스파인쪽 모서리만 아주 약하게 — 앞날(u high)은 평평
+      const u = w <= 1 ? 0.5 : x / (w - 1);
+      const spineEdge = Math.max(0, (0.025 - u) / 0.025);
+      const spineEdgeS = spineEdge * spineEdge * (3 - 2 * spineEdge);
+      heights[y * w + x] =
+        1 - groove * 0.45 - edgeS * 0.18 - spineEdgeS * 0.1;
+    }
+  }
+  const str = 2.1;
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      const i = y * w + x;
+      const hl = heights[y * w + Math.max(0, x - 1)];
+      const hr = heights[y * w + Math.min(w - 1, x + 1)];
+      const hd = heights[Math.max(0, y - 1) * w + x];
+      const hu = heights[Math.min(h - 1, y + 1) * w + x];
+      let dx = (hl - hr) * str;
+      let dy = (hd - hu) * str;
+      const inv = 1 / Math.sqrt(dx * dx + dy * dy + 1);
+      dx *= inv;
+      dy *= inv;
+      const dz = inv;
+      const o = i * 4;
+      img.data[o] = Math.round((dx * 0.5 + 0.5) * 255);
+      img.data[o + 1] = Math.round((dy * 0.5 + 0.5) * 255);
+      img.data[o + 2] = Math.round((dz * 0.5 + 0.5) * 255);
+      img.data[o + 3] = 255;
+    }
+  }
+  g.putImageData(img, 0, 0);
+  return canvasTex(c, anisotropy, false);
+}
+
+/**
+ * 속지 단면 — 앞날(세로 줄무늬=장 겹침) / 위·아래(가로 줄).
+ * axis: "fore" = u=두께·v=높이, "deck" = u=두께·v=깊이.
+ */
+export function makePageEdgeMaps(
+  tintHex: string,
+  anisotropy: number,
+  axis: "fore" | "deck" = "fore",
+): { map: Texture; roughnessMap: Texture } {
+  const w = axis === "fore" ? 96 : 128;
+  const h = axis === "fore" ? 512 : 128;
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  const g = c.getContext("2d")!;
+  const rgb = hexToRgb(tintHex);
+  const base = {
+    r: Math.round(rgb.r * 255),
+    g: Math.round(rgb.g * 255),
+    b: Math.round(rgb.b * 255),
+  };
+  const img = g.createImageData(w, h);
+  const rough = g.createImageData(w, h);
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      // 장 겹침 줄 — fore는 가로 줄(높이 방향), deck은 두께 방향 줄
+      const line =
+        axis === "fore"
+          ? y % 2 === 0
+            ? 0.14
+            : y % 5 === 0
+              ? 0.08
+              : 0.02
+          : x % 3 === 0
+            ? 0.12
+            : y % 4 === 0
+              ? 0.06
+              : 0.015;
+      const n =
+        ((Math.sin(x * 12.9898 + y * 78.233) * 43758.5453) % 1 + 1) % 1;
+      const grain = (n - 0.5) * 0.04;
+      const shade = 1 - line + grain;
+      const o = (y * w + x) * 4;
+      img.data[o] = Math.max(0, Math.min(255, Math.round(base.r * shade)));
+      img.data[o + 1] = Math.max(0, Math.min(255, Math.round(base.g * shade)));
+      img.data[o + 2] = Math.max(0, Math.min(255, Math.round(base.b * shade)));
+      img.data[o + 3] = 255;
+      const rv = Math.round((0.78 + line * 1.4 + grain * 0.5) * 255);
+      rough.data[o] = rv;
+      rough.data[o + 1] = rv;
+      rough.data[o + 2] = rv;
+      rough.data[o + 3] = 255;
+    }
+  }
+  g.putImageData(img, 0, 0);
+  const map = canvasTex(c, anisotropy, true);
+  const c2 = document.createElement("canvas");
+  c2.width = w;
+  c2.height = h;
+  c2.getContext("2d")!.putImageData(rough, 0, 0);
+  const roughnessMap = canvasTex(c2, anisotropy, false);
+  return { map, roughnessMap };
 }
 
 export async function makeCoverTexture(

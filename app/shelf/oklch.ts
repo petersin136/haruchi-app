@@ -225,12 +225,16 @@ export function shadeClothForShadow(clothHex: string, amount = 0.55): string {
   });
 }
 
-/** 속지 단면 — 흰 금지, 책 H 맞춤 옅은 웜톤 (L 0.80~0.86) */
+/**
+ * 속지 단면 — 표지 천과 분리된 웜 크림.
+ * 천 H를 물려받으면 갈색/세이지 표지에서 속지가 “표지 접힘”처럼 보임.
+ */
 export function pageTintFromCloth(clothHex: string): string {
   const o = hexToOklch(clothHex);
+  const L = Math.min(0.93, Math.max(0.88, 0.92 - Math.max(0, 0.45 - o.L) * 0.06));
   return oklchToHex({
-    L: 0.82,
-    C: Math.max(0.008, Math.min(0.022, o.C * 0.3)),
-    H: o.H,
+    L,
+    C: 0.02,
+    H: 82,
   });
 }

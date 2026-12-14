@@ -24,13 +24,14 @@ import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment
 import {
   ensureShelfFonts,
   makeCoverMaps,
+  makePageEdgeMaps,
   makeSpineMaps,
   resetShelfFontCache,
 } from "./bookLooks";
 import { SHELF_BOOKS, backgroundForBook } from "./catalog";
 import { makeCottonMaps } from "./cottonTexture";
 import { makeBookParts } from "./makeBookGeometry";
-import { darkenCloth, hexToOklch } from "./oklch";
+import { pageTintFromCloth } from "./oklch";
 import { DEFAULT_SHELF_THEME, type ShelfTheme } from "./shelfTheme";
 
 export type LookdevHandle = {
@@ -207,9 +208,9 @@ export function mountLookdev(opts: Opts): LookdevHandle {
     track(cotton.color);
     track(cotton.normal);
     track(cotton.roughness);
-    cotton.color.repeat.set(2.4, 2.4);
-    cotton.normal.repeat.set(2.4, 2.4);
-    cotton.roughness.repeat.set(2.4, 2.4);
+    cotton.color.repeat.set(6.5, 6.5);
+    cotton.normal.repeat.set(6.5, 6.5);
+    cotton.roughness.repeat.set(6.5, 6.5);
 
     const book = SHELF_BOOKS[bookIndex];
     const bg = backgroundForBook(book, theme);
@@ -231,22 +232,28 @@ export function mountLookdev(opts: Opts): LookdevHandle {
         ),
       }),
     );
-    const clothL = hexToOklch(book.cloth).L;
-    const sideDelta = clothL >= 0.72 ? 0.14 : 0.09;
+    const pageTint = pageTintFromCloth(book.cloth);
+    const foreMaps = makePageEdgeMaps(pageTint, anisotropy, "fore");
+    const deckMaps = makePageEdgeMaps(pageTint, anisotropy, "deck");
+    track(foreMaps.map);
+    track(foreMaps.roughnessMap);
+    track(deckMaps.map);
+    track(deckMaps.roughnessMap);
     const sideMat = track(
       new MeshStandardMaterial({
-        color: darkenCloth(book.cloth, sideDelta),
-        map: cotton.color,
-        normalMap: cotton.normal,
-        roughness: theme.grain.roughness,
+        color: pageTint,
+        map: foreMaps.map,
+        roughnessMap: foreMaps.roughnessMap,
+        roughness: 0.92,
         metalness: 0,
       }),
     );
     const topBottom = track(
       new MeshStandardMaterial({
-        color: darkenCloth(book.cloth, 0.14),
-        map: cotton.color,
-        roughness: 0.94,
+        color: pageTint,
+        map: deckMaps.map,
+        roughnessMap: deckMaps.roughnessMap,
+        roughness: 0.93,
         metalness: 0,
       }),
     );
@@ -302,7 +309,7 @@ export function mountLookdev(opts: Opts): LookdevHandle {
     spineMat.roughnessMap = spineMaps.roughnessMap;
     spineMat.metalnessMap = spineMaps.metalnessMap;
     spineMat.normalMap = spineMaps.normalMap;
-    spineMat.normalScale.set(0.55, 0.55);
+    spineMat.normalScale.set(0.45, 0.45);
     spineMat.color.set("#ffffff");
     spineMat.roughness = 1;
     spineMat.metalness = 1;
@@ -312,7 +319,7 @@ export function mountLookdev(opts: Opts): LookdevHandle {
     coverMat.roughnessMap = coverMaps.roughnessMap;
     coverMat.metalnessMap = coverMaps.metalnessMap;
     coverMat.normalMap = coverMaps.normalMap;
-    coverMat.normalScale.set(0.55, 0.55);
+    coverMat.normalScale.set(0.48, 0.48);
     coverMat.color.set("#ffffff");
     coverMat.roughness = 1;
     coverMat.metalness = 1;

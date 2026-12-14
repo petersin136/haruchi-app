@@ -8,7 +8,8 @@ import {
 } from "three";
 
 /**
- * 얇은 모직/북클로스 — Stripe처럼 미세한 결만, 굵은 격자·트윌 금지.
+ * 고운 북클로스 / 미세 가죽 결.
+ * 자잘한 기공만 — 굵은 사피아노 격자 금지.
  */
 export function makeCottonMaps(
   size = 512,
@@ -32,35 +33,43 @@ export function makeCottonMaps(
   const rg = roughCanvas.getContext("2d", { willReadFrequently: true })!;
   const rimg = rg.createImageData(size, size);
 
-  // 아주 가는 평직 — 화면에서 살짝만 읽히는 모직
-  const period = 2.2;
+  // 더 가는 셀 — 자잘한 입자만
+  const cell = 1.0;
+  const skew = 0.1;
 
   const heightAt = (x: number, y: number): number => {
-    const cellX = Math.floor(x / period);
-    const cellY = Math.floor(y / period);
-    const u = (((x % period) + period) % period) / period;
-    const v = (((y % period) + period) % period) / period;
-    const warpOnTop = (cellX + cellY) % 2 === 0;
-    const threadU = Math.abs(u - 0.5) * 2;
-    const threadV = Math.abs(v - 0.5) * 2;
-    const warpR = Math.sqrt(Math.max(0, 1 - threadV * threadV));
-    const weftR = Math.sqrt(Math.max(0, 1 - threadU * threadU));
-    const raised = (warpOnTop ? warpR : weftR) * 0.55 + 0.45;
-    // 미세 섬유 — 대비 낮게
-    const fiber =
-      hash2(x, y) * 0.35 +
-      hash2(Math.floor(x * 0.5), Math.floor(y * 0.5)) * 0.35 +
-      hash2(x + 17, y * 3) * 0.3;
-    return raised * 0.55 + fiber * 0.45;
+    const xs = x + y * skew;
+    const ys = y - x * skew * 0.3;
+    const cx = Math.floor(xs / cell);
+    const cy = Math.floor(ys / cell);
+    const u = (((xs % cell) + cell) % cell) / cell;
+    const v = (((ys % cell) + cell) % cell) / cell;
+
+    const jx = (hash2(cx, cy) - 0.5) * 0.08;
+    const jy = (hash2(cx + 3, cy + 7) - 0.5) * 0.08;
+    const du = u - 0.5 - jx;
+    const dv = v - 0.5 - jy;
+    const ax = Math.abs(du) * 2.15;
+    const ay = Math.abs(dv) * 2.15;
+    const soft = Math.max(0, 1 - Math.max(ax, ay));
+    const bump = soft * soft * (3 - 2 * soft);
+
+    // 기공·섬유 위주 (격자감 약하게)
+    const pore =
+      hash2(x, y) * 0.4 +
+      hash2(Math.floor(x * 0.55), Math.floor(y * 0.55)) * 0.35 +
+      hash2(x + 17, y * 3) * 0.25;
+
+    return bump * 0.35 + pore * 0.55 + 0.22;
   };
 
   for (let y = 0; y < size; y += 1) {
     for (let x = 0; x < size; x += 1) {
-      const h = heightAt(x, y);
-      const brightJitter = (hash2(x + 19, y + 7) - 0.5) * 14;
+      const h = Math.max(0, Math.min(1, heightAt(x, y)));
+      const brightJitter = (hash2(x + 19, y + 7) - 0.5) * 10;
       const v = Math.max(
         0,
-        Math.min(255, Math.floor(168 + h * 28 + brightJitter)),
+        Math.min(255, Math.floor(162 + h * 28 + brightJitter)),
       );
       const i = (y * size + x) * 4;
       img.data[i] = v;
@@ -72,14 +81,20 @@ export function makeCottonMaps(
       const hR = heightAt(x + 1, y);
       const hU = heightAt(x, y - 1);
       const hD = heightAt(x, y + 1);
-      const dx = (hL - hR) * 1.4;
-      const dy = (hU - hD) * 1.4;
+      // 기울기 약하게 — 굵게 안 튀게
+      let dx = (hL - hR) * 0.95;
+      let dy = (hU - hD) * 0.95;
+      const inv = 1 / Math.sqrt(dx * dx + dy * dy + 1);
+      dx *= inv;
+      dy *= inv;
+      const dz = inv;
       nimg.data[i] = Math.floor((dx * 0.5 + 0.5) * 255);
       nimg.data[i + 1] = Math.floor((dy * 0.5 + 0.5) * 255);
-      nimg.data[i + 2] = 255;
+      nimg.data[i + 2] = Math.floor((dz * 0.5 + 0.5) * 255);
       nimg.data[i + 3] = 255;
 
-      const rough = 0.82 + (h - 0.5) * 0.06 + (hash2(x, y) - 0.5) * 0.04;
+      const rough =
+        0.86 + (0.5 - h) * 0.04 + (hash2(x, y) - 0.5) * 0.03;
       const rv = Math.max(0, Math.min(255, Math.floor(rough * 255)));
       rimg.data[i] = rv;
       rimg.data[i + 1] = rv;
@@ -95,7 +110,7 @@ export function makeCottonMaps(
     if (srgb) tex.colorSpace = SRGBColorSpace;
     tex.wrapS = RepeatWrapping;
     tex.wrapT = RepeatWrapping;
-    tex.repeat.set(3.2, 3.2);
+    tex.repeat.set(8.5, 8.5);
     tex.anisotropy = anisotropy;
     tex.minFilter = LinearMipmapLinearFilter;
     tex.magFilter = LinearFilter;

@@ -183,7 +183,7 @@ export const DEFAULT_SHELF_THEME: ShelfTheme = {
     ambient: 0.18,
     hemisphere: 0.3,
     directional: 1.15,
-    environment: 0.3,
+    environment: 0.32,
   },
   shadows: {
     mapSizeDesktop: 2048,
@@ -235,7 +235,8 @@ export const DEFAULT_SHELF_THEME: ShelfTheme = {
   studyFadeMs: 250,
   focus: {
     z: 0.26,
-    yaw: -Math.PI / 2,
+    /** 표지 + 오른쪽 속지 단면 — 속지 면이 충분히 열리게 */
+    yaw: -Math.PI / 2 + 0.62,
     lift: 0.006,
     sigma: 0.055,
     /** Stripe: 이웃 ~24° — 표지 면·이름이 틈에서 분명히 읽힘 */
@@ -253,8 +254,9 @@ export const DEFAULT_SHELF_THEME: ShelfTheme = {
     depth: 0.72,
     minThickness: 0.145,
     maxThickness: 0.22,
-    coverOverhang: 0.008,
-    cornerRadius: 0.055,
+    coverOverhang: 0.014,
+    /** 모서리 끝만 아주 살짝 (실루엣은 거의 직각) */
+    cornerRadius: 0.018,
     cornerSegments: 6,
   },
   ink: {
@@ -265,10 +267,10 @@ export const DEFAULT_SHELF_THEME: ShelfTheme = {
     darkLThreshold: 0.55,
   },
   grain: {
-    strength: 0.16,
-    /** 힌지·결이 읽히게 */
-    normalStrength: 0.38,
-    roughness: 0.84,
+    strength: 0.14,
+    /** 고운 클로스 — 약하게만 */
+    normalStrength: 0.22,
+    roughness: 0.9,
     /** 3D 벽은 약하게. 고운 결은 CSS wall-grain-fine */
     wallStrength: 0.35,
   },
